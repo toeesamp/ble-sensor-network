@@ -1,0 +1,17 @@
+{
+	"folders": [
+        {
+            "path": "."
+        },
+        {
+            "path": "node-arduino"
+        },
+        {
+            "path": "node-micropython"
+        },
+        {
+            "path": "custom_components"
+        }
+    ],
+    "settings": {}
+}
