@@ -1,0 +1,19 @@
+{
+  "domain": "ble_sensor_network",
+  "name": "BLE Sensor Node",
+  "bluetooth": [
+    {
+      "service_uuid": "39b31fec-b63a-4ef7-b163-a7317872007f"
+    }
+  ],
+  "categories": ["sensors"],
+  "codeowners": ["@toeesamp"],
+  "config_flow": true,
+  "dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/toeesamp/ble-sensor-network",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/toeesamp/ble-sensor-network/issues",
+  "requirements": ["medcom-ble==0.1.1"],
+  "version": "0.1.0"
+}

@@ -1,4 +1,6 @@
-"""Config flow for Medcom BlE integration."""
+"""Config flow for the BLE Sensor Network integration."""
+
+# Modified from Home Assistant core's medcom_ble integration (Apache License 2.0).
 
 import logging
 from typing import Any, override
@@ -23,8 +25,8 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 
-class InspectorBLEConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for Medcom BLE radiation monitors."""
+class BleSensorNetworkConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Handle a config flow for BLE sensor nodes."""
 
     VERSION = 1
 

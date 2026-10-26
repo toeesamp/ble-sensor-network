@@ -1,4 +1,6 @@
-"""The Medcom BLE integration."""
+"""Data update coordinator for the BLE Sensor Network integration."""
+
+# Modified from Home Assistant core's medcom_ble integration (Apache License 2.0).
 
 from datetime import timedelta
 import logging
@@ -17,16 +19,16 @@ from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
-type MedcomBleConfigEntry = ConfigEntry[MedcomBleUpdateCoordinator]
+type BleSensorNetworkConfigEntry = ConfigEntry[BleSensorNetworkCoordinator]
 
 
-class MedcomBleUpdateCoordinator(DataUpdateCoordinator[MedcomBleDevice]):
-    """Coordinator for Medcom BLE radiation monitor data."""
+class BleSensorNetworkCoordinator(DataUpdateCoordinator[MedcomBleDevice]):
+    """Coordinator for BLE sensor node data."""
 
-    config_entry: MedcomBleConfigEntry
+    config_entry: BleSensorNetworkConfigEntry
 
     def __init__(
-        self, hass: HomeAssistant, entry: MedcomBleConfigEntry, address: str
+        self, hass: HomeAssistant, entry: BleSensorNetworkConfigEntry, address: str
     ) -> None:
         """Initialize the coordinator."""
         super().__init__(
@@ -42,7 +44,7 @@ class MedcomBleUpdateCoordinator(DataUpdateCoordinator[MedcomBleDevice]):
 
     @override
     async def _async_update_data(self) -> MedcomBleDevice:
-        """Get data from Medcom BLE radiation monitor."""
+        """Get data from the BLE sensor node."""
         ble_device = bluetooth.async_ble_device_from_address(self.hass, self._address)
         inspector = MedcomBleDeviceData(_LOGGER, self._elevation, self._is_metric)
 

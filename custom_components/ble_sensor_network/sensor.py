@@ -1,4 +1,6 @@
-"""Support for Medcom BLE radiation monitor sensors."""
+"""Support for BLE sensor node sensors."""
+
+# Modified from Home Assistant core's medcom_ble integration (Apache License 2.0).
 
 import logging
 from typing import override
@@ -14,7 +16,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import UNIT_CPM
-from .coordinator import MedcomBleConfigEntry, MedcomBleUpdateCoordinator
+from .coordinator import BleSensorNetworkConfigEntry, BleSensorNetworkCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -30,10 +32,10 @@ SENSORS_MAPPING_TEMPLATE: dict[str, SensorEntityDescription] = {
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: MedcomBleConfigEntry,
+    entry: BleSensorNetworkConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up Medcom BLE radiation monitor sensors."""
+    """Set up BLE sensor node sensors."""
 
     coordinator = entry.runtime_data
 
@@ -48,23 +50,25 @@ async def async_setup_entry(
             )
             continue
         entities.append(
-            MedcomSensor(coordinator, SENSORS_MAPPING_TEMPLATE[sensor_type])
+            BleSensorNetworkSensor(coordinator, SENSORS_MAPPING_TEMPLATE[sensor_type])
         )
 
     async_add_entities(entities)
 
 
-class MedcomSensor(CoordinatorEntity[MedcomBleUpdateCoordinator], SensorEntity):
-    """Medcom BLE radiation monitor sensors for the device."""
+class BleSensorNetworkSensor(
+    CoordinatorEntity[BleSensorNetworkCoordinator], SensorEntity
+):
+    """Sensor entity of a BLE sensor node."""
 
     _attr_has_entity_name = True
 
     def __init__(
         self,
-        coordinator: MedcomBleUpdateCoordinator,
+        coordinator: BleSensorNetworkCoordinator,
         entity_description: SensorEntityDescription,
     ) -> None:
-        """Populate the medcom entity with relevant data."""
+        """Populate the entity with relevant data."""
         super().__init__(coordinator)
         self.entity_description = entity_description
         medcom_device = coordinator.data

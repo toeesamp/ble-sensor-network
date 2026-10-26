@@ -1,0 +1,7 @@
+BLE Sensor Network integration for Home Assistant
+
+This folder is derived from the medcom_ble integration of Home Assistant core
+(https://github.com/home-assistant/core), Copyright Home Assistant contributors,
+licensed under the Apache License, Version 2.0 (see LICENSE in this folder).
+
+The files in this folder have been modified from the original.
