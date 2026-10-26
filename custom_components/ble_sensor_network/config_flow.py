@@ -8,7 +8,6 @@ from typing import Any, override
 from bleak import BleakError
 from bluetooth_data_tools import human_readable_name
 from medcom_ble import MedcomBleDevice, MedcomBleDeviceData
-from medcom_ble.const import INSPECTOR_SERVICE_UUID
 import probatio
 
 from homeassistant.components import bluetooth
@@ -20,7 +19,7 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.data_entry_flow import AbortFlow
 
-from .const import DOMAIN
+from .const import DOMAIN, SERVICE_UUID
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -105,7 +104,7 @@ class BleSensorNetworkConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
                 continue
 
-            if INSPECTOR_SERVICE_UUID not in discovery_info.service_uuids:
+            if SERVICE_UUID not in discovery_info.service_uuids:
                 continue
 
             self._discovered_devices[discovery_info.address] = discovery_info

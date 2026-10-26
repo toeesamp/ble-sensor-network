@@ -3,7 +3,7 @@
   "name": "BLE Sensor Node",
   "bluetooth": [
     {
-      "service_uuid": "39b31fec-b63a-4ef7-b163-a7317872007f"
+      "service_uuid": "ff920001-0445-4d1d-9252-a464832d847b"
     }
   ],
   "categories": ["sensors"],
