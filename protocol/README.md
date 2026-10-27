@@ -15,6 +15,8 @@ ff92xxxx-0445-4d1d-9252-a464832d847b
 | UUID | Use |
 |---|---|
 | `ff920001-0445-4d1d-9252-a464832d847b` | service |
+| `ff920002-0445-4d1d-9252-a464832d847b` | info characteristic |
+| `ff920003-0445-4d1d-9252-a464832d847b` | battery voltage characteristic |
 
 All nodes use the same UUIDs. A node is identified by its BLE address.
 
@@ -48,6 +50,25 @@ Scan response:
 
 | Bytes | AD type | Content |
 |---|---|---|
-| 2 + name | `0x09` local name | device name |
+| 10 | `0x09` local name | `BLE Node` |
 
 The scan response only reaches scanners that scan actively.
+
+## Characteristics
+
+Values are integers with a fixed scale. Multi-byte values are little-endian.
+
+| Counter | Name | Properties | Format |
+|---|---|---|---|
+| `0002` | info | read | 2 bytes, see below |
+| `0003` | battery voltage | read | `uint16`, millivolts |
+
+Info:
+
+| Byte | Content |
+|---|---|
+| 0 | protocol version, `uint8`, currently `1` |
+| 1 | firmware variant: `1` = Arduino C++, `2` = MicroPython |
+
+Examples: a battery voltage of 4112 mV is sent as the bytes `10 10`.
+A MicroPython node running protocol version 1 sends info as `01 02`.
