@@ -5,23 +5,24 @@
 import logging
 from typing import Any, override
 
-from bleak import BleakError
 from bluetooth_data_tools import human_readable_name
-from medcom_ble import MedcomBleDevice, MedcomBleDeviceData
 import probatio
 
-from homeassistant.components import bluetooth
 from homeassistant.components.bluetooth import (
     BluetoothServiceInfo,
     async_discovered_service_info,
 )
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_ADDRESS
-from homeassistant.data_entry_flow import AbortFlow
 
 from .const import DOMAIN, SERVICE_UUID
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _title(discovery_info: BluetoothServiceInfo) -> str:
+    """Return the node name with the end of its address, e.g. BLE Node (1B76)."""
+    return human_readable_name(None, discovery_info.name, discovery_info.address)
 
 
 class BleSensorNetworkConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -34,20 +35,6 @@ class BleSensorNetworkConfigFlow(ConfigFlow, domain=DOMAIN):
         self._discovery_info: BluetoothServiceInfo | None = None
         self._discovered_devices: dict[str, BluetoothServiceInfo] = {}
 
-    async def _get_device_data(
-        self, service_info: BluetoothServiceInfo
-    ) -> MedcomBleDevice:
-        ble_device = bluetooth.async_ble_device_from_address(
-            self.hass, service_info.address
-        )
-        if ble_device is None:
-            _LOGGER.debug("no ble_device in _get_device_data")
-            raise AbortFlow("cannot_connect")
-
-        inspector = MedcomBleDeviceData(_LOGGER)
-
-        return await inspector.update_device(ble_device)
-
     @override
     async def async_step_bluetooth(
         self, discovery_info: BluetoothServiceInfo
@@ -57,11 +44,7 @@ class BleSensorNetworkConfigFlow(ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(discovery_info.address)
         self._abort_if_unique_id_configured()
         self._discovery_info = discovery_info
-        self.context["title_placeholders"] = {
-            "name": human_readable_name(
-                None, discovery_info.name, discovery_info.address
-            )
-        }
+        self.context["title_placeholders"] = {"name": _title(discovery_info)}
 
         return await self.async_step_bluetooth_confirm()
 
@@ -75,13 +58,12 @@ class BleSensorNetworkConfigFlow(ConfigFlow, domain=DOMAIN):
         assert self._discovery_info is not None
 
         if user_input is None:
-            name = self._discovery_info.name or self._discovery_info.address
             return self.async_show_form(
                 step_id="bluetooth_confirm",
-                description_placeholders={"name": name},
+                description_placeholders={"name": _title(self._discovery_info)},
             )
 
-        return await self.async_step_check_connection()
+        return self.async_create_entry(title=_title(self._discovery_info), data={})
 
     @override
     async def async_step_user(
@@ -92,8 +74,9 @@ class BleSensorNetworkConfigFlow(ConfigFlow, domain=DOMAIN):
             address = user_input[CONF_ADDRESS]
             await self.async_set_unique_id(address, raise_on_progress=False)
             self._abort_if_unique_id_configured()
-            self._discovery_info = self._discovered_devices[address]
-            return await self.async_step_check_connection()
+            return self.async_create_entry(
+                title=_title(self._discovered_devices[address]), data={}
+            )
 
         current_addresses = self._async_current_ids(include_ignore=False)
         for discovery_info in async_discovered_service_info(self.hass):
@@ -113,7 +96,7 @@ class BleSensorNetworkConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="no_devices_found")
 
         titles = {
-            address: discovery.name
+            address: _title(discovery)
             for address, discovery in self._discovered_devices.items()
         }
         return self.async_show_form(
@@ -124,26 +107,3 @@ class BleSensorNetworkConfigFlow(ConfigFlow, domain=DOMAIN):
                 },
             ),
         )
-
-    async def async_step_check_connection(self) -> ConfigFlowResult:
-        """Check device connection before confirming configuration."""
-        # We always will have self._discovery_info be a
-        # BluetoothServiceInfo at this point
-        # and this helps mypy not complain
-        assert self._discovery_info is not None
-
-        _LOGGER.debug("Checking device connection: %s", self._discovery_info.name)
-        try:
-            await self._get_device_data(self._discovery_info)
-        except BleakError:
-            return self.async_abort(reason="cannot_connect")
-        except AbortFlow:
-            raise
-        except Exception:
-            _LOGGER.exception(
-                "Error occurred reading information from %s",
-                self._discovery_info.address,
-            )
-            return self.async_abort(reason="unknown")
-        _LOGGER.debug("Device connection successful, proceeding")
-        return self.async_create_entry(title=self._discovery_info.name, data={})

@@ -4,11 +4,15 @@
 
 DOMAIN = "ble_sensor_network"
 
+# Protocol values, see protocol/README.md
 SERVICE_UUID = "ff920001-0445-4d1d-9252-a464832d847b"
+INFO_UUID = "ff920002-0445-4d1d-9252-a464832d847b"
+BATTERY_UUID = "ff920003-0445-4d1d-9252-a464832d847b"
+
+PROTOCOL_VERSION = 1
+
+FIRMWARE_VARIANTS = {1: "Arduino C++", 2: "MicroPython"}
 
 # 5 minutes scan interval, which is perfectly
 # adequate for background monitoring
 DEFAULT_SCAN_INTERVAL = 300
-
-# Units for the radiation monitors
-UNIT_CPM = "CPM"

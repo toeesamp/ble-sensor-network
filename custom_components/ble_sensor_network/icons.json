@@ -1,8 +1,8 @@
 {
   "entity": {
     "sensor": {
-      "cpm": {
-        "default": "mdi:radioactive"
+      "battery_voltage": {
+        "default": "mdi:battery"
       }
     }
   }

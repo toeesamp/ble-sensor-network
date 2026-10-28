@@ -464,7 +464,6 @@ dev = [
     { name = "aiousbwatcher" },
     { name = "dbus-fast" },
     { name = "esptool" },
-    { name = "medcom-ble" },
     { name = "mpremote" },
     { name = "pytest-homeassistant-custom-component" },
     { name = "serialx" },
@@ -477,7 +476,6 @@ dev = [
     { name = "aiousbwatcher", specifier = "==1.1.2" },
     { name = "dbus-fast", specifier = "==5.0.22" },
     { name = "esptool", specifier = ">=5.6.0" },
-    { name = "medcom-ble", specifier = "==0.1.1" },
     { name = "mpremote", specifier = ">=1.29.0" },
     { name = "pytest-homeassistant-custom-component" },
     { name = "serialx", specifier = "==1.11.0" },
@@ -1633,19 +1631,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec958cb99bd3efefba235e65cdeb9c84d24a8293ba1d90/mdurl-0.1.2.tar.gz", hash = "sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba", size = 8729, upload-time = "2022-08-14T12:40:10.846Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979, upload-time = "2022-08-14T12:40:09.779Z" },
-]
-
-[[package]]
-name = "medcom-ble"
-version = "0.1.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "bleak" },
-    { name = "bleak-retry-connector" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/b1/0e/a818b5e53e3f03de299e7ba14c579c9ce6d5d44e7f86b9748121fdabc7f8/medcom_ble-0.1.1.tar.gz", hash = "sha256:3d0d193852c6565973fc9c70d8237a0f9629cdae7f0a4dddb64dc3b81f9e1e20", size = 4759, upload-time = "2023-09-13T09:37:33.624Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/4d/36/dc19611b645785d395c38cda4ab0375c709a081e81dbd0ba1c8523e3ca8b/medcom_ble-0.1.1-py3-none-any.whl", hash = "sha256:f3d805b51b5a665eb01103a1ebaf60bd90c6edc2ce5d8a3a55a50c2d914f75a1", size = 5606, upload-time = "2023-09-13T09:37:32.662Z" },
 ]
 
 [[package]]

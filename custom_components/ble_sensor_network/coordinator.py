@@ -4,25 +4,25 @@
 
 from datetime import timedelta
 import logging
+import struct
 from typing import override
 
 from bleak import BleakError
-from medcom_ble import MedcomBleDevice, MedcomBleDeviceData
 
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from homeassistant.util.unit_system import METRIC_SYSTEM
 
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .node import NodeData, read_node
 
 _LOGGER = logging.getLogger(__name__)
 
 type BleSensorNetworkConfigEntry = ConfigEntry[BleSensorNetworkCoordinator]
 
 
-class BleSensorNetworkCoordinator(DataUpdateCoordinator[MedcomBleDevice]):
+class BleSensorNetworkCoordinator(DataUpdateCoordinator[NodeData]):
     """Coordinator for BLE sensor node data."""
 
     config_entry: BleSensorNetworkConfigEntry
@@ -39,18 +39,17 @@ class BleSensorNetworkCoordinator(DataUpdateCoordinator[MedcomBleDevice]):
             update_interval=timedelta(seconds=DEFAULT_SCAN_INTERVAL),
         )
         self._address = address
-        self._elevation = hass.config.elevation
-        self._is_metric = hass.config.units is METRIC_SYSTEM
 
     @override
-    async def _async_update_data(self) -> MedcomBleDevice:
+    async def _async_update_data(self) -> NodeData:
         """Get data from the BLE sensor node."""
         ble_device = bluetooth.async_ble_device_from_address(self.hass, self._address)
-        inspector = MedcomBleDeviceData(_LOGGER, self._elevation, self._is_metric)
+        if ble_device is None:
+            raise UpdateFailed(f"Node {self._address} not found")
 
         try:
-            data = await inspector.update_device(ble_device)
-        except BleakError as err:
+            return await read_node(ble_device)
+        except (BleakError, TimeoutError) as err:
             raise UpdateFailed(f"Unable to fetch data: {err}") from err
-
-        return data
+        except struct.error as err:
+            raise UpdateFailed(f"Unexpected data from node: {err}") from err
