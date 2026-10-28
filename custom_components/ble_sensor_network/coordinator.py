@@ -8,8 +8,10 @@ import time
 from typing import override
 
 from homeassistant.components.bluetooth import (
+    BluetoothChange,
     BluetoothScanningMode,
     BluetoothServiceInfoBleak,
+    async_register_advertisement_callback,
 )
 from homeassistant.components.bluetooth.active_update_coordinator import (
     ActiveBluetoothDataUpdateCoordinator,
@@ -47,6 +49,26 @@ class BleSensorNetworkCoordinator(ActiveBluetoothDataUpdateCoordinator[NodeData]
         )
         # Counted from setup, so a new or restarted entry is not unavailable at once.
         self._last_read_time = time.monotonic()
+
+    @callback
+    @override
+    def _async_start(self) -> None:
+        """Start listening, including to advertisements that repeat the previous one."""
+        super()._async_start()
+        # The node sends the same advertisement on every wake. Home Assistant's
+        # normal callback skips unchanged advertisements, this one does not.
+        self._on_stop.append(
+            async_register_advertisement_callback(
+                self.hass, self._async_handle_advertisement, self.address
+            )
+        )
+
+    @callback
+    def _async_handle_advertisement(
+        self, service_info: BluetoothServiceInfoBleak
+    ) -> None:
+        """Handle every advertisement like a changed one."""
+        self._async_handle_bluetooth_event(service_info, BluetoothChange.ADVERTISEMENT)
 
     @property
     def node_available(self) -> bool:

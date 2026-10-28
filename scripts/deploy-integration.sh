@@ -18,8 +18,8 @@ with_timer() {
             2) spin='-' ;;
             3) spin='\' ;;
         esac
-        printf '\r  %s %ds' "$spin" $((ticks / 4))
-        sleep 0.25
+        printf '\r  %s %ds' "$spin" $((ticks / 8))
+        sleep 0.125
         ticks=$((ticks + 1))
     done
     echo
