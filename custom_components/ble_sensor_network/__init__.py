@@ -15,7 +15,7 @@ PLATFORMS: list[Platform] = [Platform.SENSOR]
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: BleSensorNetworkConfigEntry
-) -> None:
+) -> bool:
     """Set up a BLE sensor node from a config entry."""
 
     address = entry.unique_id
@@ -35,9 +35,11 @@ async def async_setup_entry(
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
+    return True
+
 
 async def async_unload_entry(
     hass: HomeAssistant, entry: BleSensorNetworkConfigEntry
-) -> None:
+) -> bool:
     """Unload a config entry."""
-    await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
