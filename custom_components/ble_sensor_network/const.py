@@ -2,6 +2,8 @@
 
 # Modified from Home Assistant core's medcom_ble integration (Apache License 2.0).
 
+from datetime import timedelta
+
 DOMAIN = "ble_sensor_network"
 
 # Protocol values, see protocol/README.md
@@ -13,6 +15,9 @@ PROTOCOL_VERSION = 1
 
 FIRMWARE_VARIANTS = {1: "Arduino C++", 2: "MicroPython"}
 
-# 5 minutes scan interval, which is perfectly
-# adequate for background monitoring
-DEFAULT_SCAN_INTERVAL = 300
+# Seconds between node wakes (development value, see the wake cycle in the protocol)
+WAKE_INTERVAL = 60
+
+# A node is unavailable when it has missed about two wakes.
+AVAILABILITY_TIMEOUT = 2 * WAKE_INTERVAL + 60
+AVAILABILITY_CHECK_INTERVAL = timedelta(seconds=30)

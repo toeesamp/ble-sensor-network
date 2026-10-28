@@ -6,15 +6,21 @@ cd "$(dirname "$0")/.."
 HOST="${HA_HOST:-root@192.168.0.105}"
 DEST=/config/custom_components
 
-# Run a command in the background and count the seconds until it finishes.
+# Run a command in the background and show a spinner and the seconds until it finishes.
 with_timer() {
     "$@" </dev/null &
     pid=$!
-    seconds=0
+    ticks=0
     while kill -0 "$pid" 2>/dev/null; do
-        printf '\r  %ds' "$seconds"
-        sleep 1
-        seconds=$((seconds + 1))
+        case $((ticks % 4)) in
+            0) spin='|' ;;
+            1) spin='/' ;;
+            2) spin='-' ;;
+            3) spin='\' ;;
+        esac
+        printf '\r  %s %ds' "$spin" $((ticks / 4))
+        sleep 0.25
+        ticks=$((ticks + 1))
     done
     echo
     wait "$pid"

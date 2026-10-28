@@ -2,11 +2,11 @@
 
 # Modified from Home Assistant core's medcom_ble integration (Apache License 2.0).
 
-from homeassistant.components import bluetooth
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers.event import async_track_time_interval
 
+from .const import AVAILABILITY_CHECK_INTERVAL
 from .coordinator import BleSensorNetworkConfigEntry, BleSensorNetworkCoordinator
 
 # Supported platforms
@@ -21,19 +21,19 @@ async def async_setup_entry(
     address = entry.unique_id
     assert address is not None
 
-    ble_device = bluetooth.async_ble_device_from_address(hass, address)
-    if not ble_device:
-        raise ConfigEntryNotReady(
-            f"Could not find BLE sensor node with address {address}"
-        )
-
-    coordinator = BleSensorNetworkCoordinator(hass, entry, address)
-
-    await coordinator.async_config_entry_first_refresh()
-
+    # The node is asleep most of the time, so setup does not connect to it.
+    # The coordinator reads it the next time it wakes and advertises.
+    coordinator = BleSensorNetworkCoordinator(hass, address)
     entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    entry.async_on_unload(coordinator.async_start())
+    entry.async_on_unload(
+        async_track_time_interval(
+            hass, coordinator.async_check_availability, AVAILABILITY_CHECK_INTERVAL
+        )
+    )
 
     return True
 

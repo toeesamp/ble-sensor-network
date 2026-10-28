@@ -54,6 +54,17 @@ Scan response:
 
 The scan response only reaches scanners that scan actively.
 
+## Wake cycle
+
+The times below are development values.
+
+1. The node sleeps in deep sleep for 60 s, then wakes on a timer.
+2. It measures the battery voltage once and sets the characteristic values.
+3. It advertises with a 100 ms interval for at most 10 s.
+4. Home Assistant connects, reads the characteristics and disconnects.
+5. The node goes back to deep sleep when Home Assistant disconnects, when no
+   connection comes within 10 s, or when a connection lasts longer than 10 s.
+
 ## Characteristics
 
 Values are integers with a fixed scale. Multi-byte values are little-endian.
