@@ -169,7 +169,8 @@ class BleSensorNetworkCoordinator(ActiveBluetoothDataUpdateCoordinator[NodeData]
             self.data.firmware_variant, f"unknown variant {self.data.firmware_variant}"
         )
         device_registry.async_update_device(
-            device.id, sw_version=f"{variant}, protocol {self.data.protocol_version}"
+            device.id,
+            sw_version=f"{variant}, protocol version {self.data.protocol_version}",
         )
 
     @callback

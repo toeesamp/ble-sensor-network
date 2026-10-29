@@ -10,14 +10,24 @@ from custom_components.ble_sensor_network.const import (
     BATTERY_UUID,
     INFO_UUID,
     OUTSIDE_TEMPERATURE_UUID,
+    TEMPERATURE_PROBE_UUID,
 )
 from custom_components.ble_sensor_network.node import (
     NodeData,
     decode_battery,
     decode_info,
+    decode_temperature_probe,
     encode_outside_temperature,
     read_node,
 )
+
+# What a MicroPython node running protocol version 3 returns:
+# info 03 02, battery 4260 mV, temperature probe 21.25 °C.
+NODE_VALUES = {
+    INFO_UUID: b"\x03\x02",
+    BATTERY_UUID: b"\xa4\x10",
+    TEMPERATURE_PROBE_UUID: b"\x4d\x08",
+}
 
 
 def mock_client(values: dict[str, bytes]) -> MagicMock:
@@ -38,8 +48,8 @@ def patch_connection(client: MagicMock):
 
 
 def test_decode_info() -> None:
-    """A MicroPython node running protocol version 2 sends 02 02."""
-    assert decode_info(bytes([0x02, 0x02])) == (2, 2)
+    """A MicroPython node running protocol version 3 sends 03 02."""
+    assert decode_info(bytes([0x03, 0x02])) == (3, 2)
 
 
 def test_decode_battery() -> None:
@@ -52,12 +62,29 @@ def test_decode_battery_little_endian() -> None:
     assert decode_battery(bytes([0xA4, 0x10])) == 4260
 
 
+def test_decode_temperature_probe() -> None:
+    """21.25 °C is sent as 4d 08."""
+    assert decode_temperature_probe(bytes([0x4D, 0x08])) == 21.25
+
+
+def test_decode_temperature_probe_negative() -> None:
+    """−5.5 °C is sent as da fd; the value is signed."""
+    assert decode_temperature_probe(bytes([0xDA, 0xFD])) == -5.5
+
+
+def test_decode_temperature_probe_no_value() -> None:
+    """No value is sent as 00 80."""
+    assert decode_temperature_probe(bytes([0x00, 0x80])) is None
+
+
 def test_decode_wrong_length() -> None:
     """Data of the wrong length is rejected."""
     with pytest.raises(struct.error):
         decode_battery(bytes([0x10]))
     with pytest.raises(struct.error):
         decode_info(bytes([0x01, 0x02, 0x03]))
+    with pytest.raises(struct.error):
+        decode_temperature_probe(bytes([0x4D]))
 
 
 def test_encode_outside_temperature() -> None:
@@ -83,11 +110,16 @@ def test_encode_outside_temperature_clamps() -> None:
 
 
 async def test_read_node() -> None:
-    """Info and battery are read, the temperature is written, then the connection is closed."""
-    client = mock_client({INFO_UUID: b"\x02\x02", BATTERY_UUID: b"\xa4\x10"})
+    """The characteristics are read, the temperature is written, then the connection is closed."""
+    client = mock_client(NODE_VALUES)
     with patch_connection(client):
         data = await read_node(MagicMock(), b"\xfd")
-    assert data == NodeData(protocol_version=2, firmware_variant=2, battery_mv=4260)
+    assert data == NodeData(
+        protocol_version=3,
+        firmware_variant=2,
+        battery_mv=4260,
+        temperature_probe=21.25,
+    )
     client.write_gatt_char.assert_awaited_once_with(
         OUTSIDE_TEMPERATURE_UUID, b"\xfd", response=True
     )
@@ -96,7 +128,7 @@ async def test_read_node() -> None:
 
 async def test_read_node_without_temperature() -> None:
     """Without a weather source nothing is written."""
-    client = mock_client({INFO_UUID: b"\x02\x02", BATTERY_UUID: b"\xa4\x10"})
+    client = mock_client(NODE_VALUES)
     with patch_connection(client):
         data = await read_node(MagicMock(), None)
     assert data.battery_mv == 4260
@@ -104,11 +136,16 @@ async def test_read_node_without_temperature() -> None:
 
 
 async def test_read_node_protocol_mismatch() -> None:
-    """With another protocol version the battery is not read and nothing is written."""
-    client = mock_client({INFO_UUID: b"\x01\x02"})
+    """With another protocol version nothing else is read and nothing is written."""
+    client = mock_client({INFO_UUID: b"\x02\x02"})
     with patch_connection(client):
         data = await read_node(MagicMock(), b"\xfd")
-    assert data == NodeData(protocol_version=1, firmware_variant=2, battery_mv=None)
+    assert data == NodeData(
+        protocol_version=2,
+        firmware_variant=2,
+        battery_mv=None,
+        temperature_probe=None,
+    )
     client.read_gatt_char.assert_awaited_once_with(INFO_UUID)
     client.write_gatt_char.assert_not_awaited()
     client.disconnect.assert_awaited_once()

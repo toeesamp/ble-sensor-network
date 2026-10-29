@@ -18,6 +18,7 @@ ff92xxxx-0445-4d1d-9252-a464832d847b
 | `ff920002-0445-4d1d-9252-a464832d847b` | info characteristic |
 | `ff920003-0445-4d1d-9252-a464832d847b` | battery voltage characteristic |
 | `ff920004-0445-4d1d-9252-a464832d847b` | outside temperature characteristic |
+| `ff920005-0445-4d1d-9252-a464832d847b` | temperature probe characteristic |
 
 All nodes use the same UUIDs. A node is identified by its BLE address.
 
@@ -60,13 +61,14 @@ The scan response only reaches scanners that scan actively.
 The times below are development values.
 
 1. The node sleeps in deep sleep for 60 s, then wakes on a timer.
-2. It measures the battery voltage once and sets the characteristic values.
+2. It measures the battery voltage and the temperature probe once and sets
+   the characteristic values.
 3. It advertises with a 100 ms interval for at most 10 s.
 4. Home Assistant connects, reads the characteristics, writes the outside
    temperature and disconnects.
 5. The advertising and connection end when Home Assistant disconnects, when no
    connection comes within 10 s, or when a connection lasts longer than 10 s.
-6. If the outside temperature changed, the node redraws the display.
+6. If a shown temperature changed, the node redraws the display.
 7. The node goes back to deep sleep.
 
 ## Display
@@ -75,10 +77,14 @@ Both firmwares draw the same layout. Changing the layout does not change the
 protocol version.
 
 - Landscape, 250 × 122 visible pixels, black on white.
-- Only the outside temperature, centred, about 40 px tall: `-3°C`, or `--`
-  for no value.
-- The node redraws only when the written value differs from the last one it
-  drew. If nothing was written, it does not redraw.
+- Two lines, centred, each about 40 px tall: the temperature probe on top, the
+  outside temperature below. Whole °C, e.g. `21°C` and `-3°C`, or `--` for no
+  value.
+- The temperature probe value is rounded to the nearest whole degree, halves
+  away from zero (21.5 → 22, −2.5 → −3).
+- The node redraws only when a shown value differs from the last one it drew.
+  If Home Assistant wrote nothing, the outside line keeps the last value drawn,
+  or `--` if there is none yet.
 - Full refresh, then the panel is put into deep sleep (command `0x10`).
 
 ## Characteristics
@@ -90,12 +96,13 @@ Values are integers with a fixed scale. Multi-byte values are little-endian.
 | `0002` | info | read | 2 bytes, see below |
 | `0003` | battery voltage | read | `uint16`, millivolts |
 | `0004` | outside temperature | write | `int8`, whole °C; `0x80` = no value |
+| `0005` | temperature probe | read | `int16`, 0.01 °C; `0x8000` = no value |
 
 Info:
 
 | Byte | Content |
 |---|---|
-| 0 | protocol version, `uint8`, currently `2` |
+| 0 | protocol version, `uint8`, currently `3` |
 | 1 | firmware variant: `1` = Arduino C++, `2` = MicroPython |
 
 Outside temperature is written with a write request (with response). Home
@@ -103,6 +110,10 @@ Assistant writes it on every connection; if no weather source is configured,
 it does not write. `0x80` means the weather source has no value; the node
 shows `--`.
 
+The temperature probe is a DS18B20 read at 10-bit resolution (0.25 °C steps).
+`0x8000` means the probe is missing or the read failed; the node shows `--`.
+
 Examples: a battery voltage of 4112 mV is sent as the bytes `10 10`.
-A MicroPython node running protocol version 2 sends info as `02 02`.
+A MicroPython node running protocol version 3 sends info as `03 02`.
 An outside temperature of −3 °C is written as `fd`.
+A temperature probe value of 21.25 °C is sent as `4d 08`.

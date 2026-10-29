@@ -2,11 +2,14 @@
 
 import asyncio
 import struct
+import time
 
 import aioble
 import bluetooth
+import ds18x20
 import framebuf
 import machine
+import onewire
 from machine import ADC, RTC, SPI, Pin
 
 import epd
@@ -15,16 +18,23 @@ _SERVICE_UUID = bluetooth.UUID("ff920001-0445-4d1d-9252-a464832d847b")
 _INFO_UUID = bluetooth.UUID("ff920002-0445-4d1d-9252-a464832d847b")
 _BATTERY_UUID = bluetooth.UUID("ff920003-0445-4d1d-9252-a464832d847b")
 _OUTSIDE_TEMPERATURE_UUID = bluetooth.UUID("ff920004-0445-4d1d-9252-a464832d847b")
+_TEMPERATURE_PROBE_UUID = bluetooth.UUID("ff920005-0445-4d1d-9252-a464832d847b")
 
-_PROTOCOL_VERSION = 2
+_PROTOCOL_VERSION = 3
 _FIRMWARE_VARIANT = 2  # MicroPython
 _NAME = "BLE Node"
 
 _NO_TEMPERATURE = -128  # 0x80
+_NO_TEMPERATURE_PROBE = -32768  # 0x8000
 
 # The battery is measured on GPIO35 through a voltage divider that halves it.
 _BATTERY_PIN = 35
 _BATTERY_DIVIDER = 2
+
+# DS18B20 temperature probe on GPIO32, read at 10-bit resolution (0.25 °C).
+_PROBE_PIN = 32
+_PROBE_CONFIG_10_BIT = 0x3F
+_PROBE_CONVERSION_MS = 188
 
 # Holding this button at boot skips the wake cycle, so the REPL stays usable.
 _BUTTON_PIN = 39
@@ -52,6 +62,46 @@ _ADV_TIMEOUT_MS = 10_000
 _CONNECTION_TIMEOUT_MS = 10_000
 _SLEEP_MS = 60_000
 
+
+def start_probe_conversion():
+    """Start a temperature conversion; return (sensor, rom, start time) or None."""
+    try:
+        sensor = ds18x20.DS18X20(onewire.OneWire(Pin(_PROBE_PIN)))
+        roms = sensor.scan()
+        if not roms:
+            print("temperature probe error: not found")
+            return None
+        rom = roms[0]
+        # Alarm thresholds (unused) and the resolution.
+        sensor.write_scratch(rom, bytes([0, 0, _PROBE_CONFIG_10_BIT]))
+        sensor.convert_temp()
+        return sensor, rom, time.ticks_ms()
+    except Exception as e:
+        print("temperature probe error:", e)
+        return None
+
+
+def read_probe(probe):
+    """Return the probe temperature in 0.01 °C, or the no-value marker."""
+    if probe is None:
+        return _NO_TEMPERATURE_PROBE
+    sensor, rom, started = probe
+    remaining = _PROBE_CONVERSION_MS - time.ticks_diff(time.ticks_ms(), started)
+    if remaining > 0:
+        time.sleep_ms(remaining)
+    try:
+        scratch = sensor.read_scratch(rom)
+    except Exception as e:
+        print("temperature probe error:", e)
+        return _NO_TEMPERATURE_PROBE
+    (raw,) = struct.unpack("<h", scratch[:2])
+    # Steps of 1/16 °C; at 10-bit resolution the two lowest bits are undefined.
+    return (raw & ~0x3) * 100 // 16
+
+
+# Started before Bluetooth, so the conversion runs while Bluetooth starts up.
+probe = start_probe_conversion()
+
 ble = bluetooth.BLE()
 ble.active(True)
 ble.config(addr_mode=0)  # public address
@@ -63,6 +113,9 @@ battery_char = aioble.Characteristic(service, _BATTERY_UUID, read=True)
 outside_temperature_char = aioble.Characteristic(
     service, _OUTSIDE_TEMPERATURE_UUID, write=True
 )
+temperature_probe_char = aioble.Characteristic(
+    service, _TEMPERATURE_PROBE_UUID, read=True
+)
 aioble.register_services(service)
 
 adc = ADC(Pin(_BATTERY_PIN), atten=ADC.ATTN_11DB)
@@ -72,11 +125,20 @@ def read_battery_mv():
     return adc.read_uv() * _BATTERY_DIVIDER // 1000
 
 
-def draw_large_text(display, text):
-    """Draw text centred on the landscape screen."""
+def round_half_away(centi):
+    """Round 0.01 °C to whole degrees, halves away from zero."""
+    whole = (abs(centi) + 50) // 100
+    return whole if centi >= 0 else -whole
+
+
+def temperature_text(celsius):
+    return "--" if celsius == _NO_TEMPERATURE else "{}°C".format(celsius)
+
+
+def draw_large_text(display, text, top):
+    """Draw text centred horizontally on the landscape screen."""
     char_size = 8 * _TEXT_SCALE
     left = (_SCREEN_WIDTH - len(text) * char_size) // 2
-    top = (_SCREEN_HEIGHT - char_size) // 2
     glyph_buffer = bytearray(8)
     glyph = framebuf.FrameBuffer(glyph_buffer, 8, 8, framebuf.MONO_HLSB)
     for i, char in enumerate(text):
@@ -100,31 +162,44 @@ def draw_large_text(display, text):
                     )
 
 
-def show_outside_temperature():
-    data = bytes(outside_temperature_char.read())
-    if len(data) != 1:
-        print("no outside temperature")
-        return
-    # RTC memory survives deep sleep and holds the value last drawn.
+def show_temperatures(probe_centi):
+    # RTC memory survives deep sleep and holds the two values last drawn.
     rtc = RTC()
-    if rtc.memory() == data:
-        print("outside temperature unchanged")
+    last = rtc.memory()
+    last_outside = struct.unpack("bb", last)[1] if len(last) == 2 else _NO_TEMPERATURE
+    data = bytes(outside_temperature_char.read())
+    if len(data) == 1:
+        (outside,) = struct.unpack("b", data)
+    else:
+        print("no outside temperature")
+        outside = last_outside
+    if probe_centi == _NO_TEMPERATURE_PROBE:
+        probe_whole = _NO_TEMPERATURE
+    else:
+        probe_whole = round_half_away(probe_centi)
+    shown = struct.pack("bb", probe_whole, outside)
+    if shown == last:
+        print("temperatures unchanged")
         return
-    (celsius,) = struct.unpack("b", data)
-    text = "--" if celsius == _NO_TEMPERATURE else "{}°C".format(celsius)
-    print("drawing", text)
+    top_text = temperature_text(probe_whole)
+    bottom_text = temperature_text(outside)
+    print("drawing", top_text, "/", bottom_text)
     spi = SPI(2, baudrate=4_000_000, sck=Pin(_EPD_SCK), mosi=Pin(_EPD_MOSI))
     display = epd.EPD(spi, _EPD_CS, _EPD_DC, _EPD_RST, _EPD_BUSY)
     display.fill(epd.WHITE)
-    draw_large_text(display, text)
+    # Two lines with equal space above, between and below them.
+    space = (_SCREEN_HEIGHT - 2 * 8 * _TEXT_SCALE) // 3
+    draw_large_text(display, top_text, space)
+    draw_large_text(display, bottom_text, 2 * space + 8 * _TEXT_SCALE)
     display.show()
     display.sleep()
-    rtc.memory(data)
+    rtc.memory(shown)
 
 
-async def wake_cycle():
+async def wake_cycle(probe_centi):
     info_char.write(struct.pack("BB", _PROTOCOL_VERSION, _FIRMWARE_VARIANT))
     battery_char.write(struct.pack("<H", read_battery_mv()))
+    temperature_probe_char.write(struct.pack("<h", probe_centi))
     # Empty until Home Assistant writes it during this wake.
     outside_temperature_char.write(b"")
     try:
@@ -146,9 +221,11 @@ def main():
     if Pin(_BUTTON_PIN, Pin.IN).value() == 0:
         print("button held at boot: maintenance mode, not sleeping")
         return
-    asyncio.run(wake_cycle())
+    probe_centi = read_probe(probe)
+    print("temperature probe:", probe_centi / 100)
+    asyncio.run(wake_cycle(probe_centi))
     try:
-        show_outside_temperature()
+        show_temperatures(probe_centi)
     except Exception as e:
         # A display problem must not keep the node awake.
         print("display error:", e)

@@ -2,6 +2,8 @@
 
 # Modified from Home Assistant core's medcom_ble integration (Apache License 2.0).
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import override
 
 from homeassistant.components.bluetooth.passive_update_coordinator import (
@@ -13,19 +15,40 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfElectricPotential
+from homeassistant.const import UnitOfElectricPotential, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import BleSensorNetworkConfigEntry, BleSensorNetworkCoordinator
+from .node import NodeData
 
-BATTERY_VOLTAGE = SensorEntityDescription(
-    key="battery_voltage",
-    translation_key="battery_voltage",
-    device_class=SensorDeviceClass.VOLTAGE,
-    native_unit_of_measurement=UnitOfElectricPotential.MILLIVOLT,
-    state_class=SensorStateClass.MEASUREMENT,
+
+@dataclass(frozen=True, kw_only=True)
+class BleSensorNetworkSensorDescription(SensorEntityDescription):
+    """Describes a sensor of a BLE sensor node."""
+
+    value_fn: Callable[[NodeData], float | None]
+
+
+SENSORS = (
+    BleSensorNetworkSensorDescription(
+        key="battery_voltage",
+        translation_key="battery_voltage",
+        device_class=SensorDeviceClass.VOLTAGE,
+        native_unit_of_measurement=UnitOfElectricPotential.MILLIVOLT,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda data: data.battery_mv,
+    ),
+    BleSensorNetworkSensorDescription(
+        key="temperature_probe",
+        translation_key="temperature_probe",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        value_fn=lambda data: data.temperature_probe,
+    ),
 )
 
 
@@ -36,7 +59,8 @@ async def async_setup_entry(
 ) -> None:
     """Set up BLE sensor node sensors."""
     async_add_entities(
-        [BleSensorNetworkSensor(entry.runtime_data, entry.title, BATTERY_VOLTAGE)]
+        BleSensorNetworkSensor(entry.runtime_data, entry.title, description)
+        for description in SENSORS
     )
 
 
@@ -46,12 +70,13 @@ class BleSensorNetworkSensor(
     """Sensor entity of a BLE sensor node."""
 
     _attr_has_entity_name = True
+    entity_description: BleSensorNetworkSensorDescription
 
     def __init__(
         self,
         coordinator: BleSensorNetworkCoordinator,
         device_name: str,
-        entity_description: SensorEntityDescription,
+        entity_description: BleSensorNetworkSensorDescription,
     ) -> None:
         """Populate the entity with relevant data."""
         super().__init__(coordinator)
@@ -70,8 +95,8 @@ class BleSensorNetworkSensor(
 
     @property
     @override
-    def native_value(self) -> int | None:
+    def native_value(self) -> float | None:
         """Return the value reported by the sensor."""
         if self.coordinator.data is None:
             return None
-        return self.coordinator.data.battery_mv
+        return self.entity_description.value_fn(self.coordinator.data)

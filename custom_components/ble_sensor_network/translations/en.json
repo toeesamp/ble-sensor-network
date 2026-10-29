@@ -33,6 +33,9 @@
     "sensor": {
       "battery_voltage": {
         "name": "Battery voltage"
+      },
+      "temperature_probe": {
+        "name": "Temperature probe"
       }
     }
   }
