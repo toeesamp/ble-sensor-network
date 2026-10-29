@@ -22,6 +22,10 @@ CONF_WEATHER_ENTITY = "weather_entity"
 # Seconds between node wakes (development value, see the wake cycle in the protocol)
 WAKE_INTERVAL = 60
 
+# A node is polled at most once per wake: a new poll needs this many seconds
+# since the previous one started.
+POLL_MIN_INTERVAL = WAKE_INTERVAL / 2
+
 # A node is unavailable when it has missed about two wakes.
 AVAILABILITY_TIMEOUT = 2 * WAKE_INTERVAL + 60
 AVAILABILITY_CHECK_INTERVAL = timedelta(seconds=30)

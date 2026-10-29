@@ -26,7 +26,12 @@ from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.util.unit_conversion import TemperatureConverter
 
-from .const import AVAILABILITY_TIMEOUT, CONF_WEATHER_ENTITY, FIRMWARE_VARIANTS
+from .const import (
+    AVAILABILITY_TIMEOUT,
+    CONF_WEATHER_ENTITY,
+    FIRMWARE_VARIANTS,
+    POLL_MIN_INTERVAL,
+)
 from .node import NodeData, encode_outside_temperature, read_node
 
 _LOGGER = logging.getLogger(__name__)
@@ -37,6 +42,11 @@ type BleSensorNetworkConfigEntry = ConfigEntry[BleSensorNetworkCoordinator]
 def is_available(last_read_time: float, now: float) -> bool:
     """Return True if the last read is recent enough for the node to count as awake."""
     return now - last_read_time < AVAILABILITY_TIMEOUT
+
+
+def poll_due(last_poll_start: float | None, now: float) -> bool:
+    """Return True if no poll has started during the node's current wake."""
+    return last_poll_start is None or now - last_poll_start >= POLL_MIN_INTERVAL
 
 
 def outside_temperature_celsius(state: State | None) -> float | None:
@@ -72,6 +82,7 @@ class BleSensorNetworkCoordinator(ActiveBluetoothDataUpdateCoordinator[NodeData]
         )
         # Counted from setup, so a new or restarted entry is not unavailable at once.
         self._last_read_time = time.monotonic()
+        self._last_poll_start: float | None = None
 
     @callback
     @override
@@ -103,7 +114,16 @@ class BleSensorNetworkCoordinator(ActiveBluetoothDataUpdateCoordinator[NodeData]
         service_info: BluetoothServiceInfoBleak,
         seconds_since_last_poll: float | None,
     ) -> bool:
-        """Read the node on every advertisement; the node only advertises when awake."""
+        """Read the node once per wake.
+
+        The node keeps advertising until the connection is up. Without this
+        check those advertisements would start another poll after the node
+        has gone back to sleep.
+        """
+        now = time.monotonic()
+        if not poll_due(self._last_poll_start, now):
+            return False
+        self._last_poll_start = now
         return True
 
     async def _poll(self, service_info: BluetoothServiceInfoBleak) -> NodeData:
