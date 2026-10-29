@@ -6,11 +6,16 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from bleak import BleakError
 import pytest
 
-from custom_components.ble_sensor_network.const import BATTERY_UUID, INFO_UUID
+from custom_components.ble_sensor_network.const import (
+    BATTERY_UUID,
+    INFO_UUID,
+    OUTSIDE_TEMPERATURE_UUID,
+)
 from custom_components.ble_sensor_network.node import (
     NodeData,
     decode_battery,
     decode_info,
+    encode_outside_temperature,
     read_node,
 )
 
@@ -19,6 +24,7 @@ def mock_client(values: dict[str, bytes]) -> MagicMock:
     """Return a fake BLE client that answers reads from the given values."""
     client = MagicMock()
     client.read_gatt_char = AsyncMock(side_effect=lambda uuid: values[uuid])
+    client.write_gatt_char = AsyncMock()
     client.disconnect = AsyncMock()
     return client
 
@@ -32,8 +38,8 @@ def patch_connection(client: MagicMock):
 
 
 def test_decode_info() -> None:
-    """A MicroPython node running protocol version 1 sends 01 02."""
-    assert decode_info(bytes([0x01, 0x02])) == (1, 2)
+    """A MicroPython node running protocol version 2 sends 02 02."""
+    assert decode_info(bytes([0x02, 0x02])) == (2, 2)
 
 
 def test_decode_battery() -> None:
@@ -54,22 +60,57 @@ def test_decode_wrong_length() -> None:
         decode_info(bytes([0x01, 0x02, 0x03]))
 
 
+def test_encode_outside_temperature() -> None:
+    """−3 °C is written as fd."""
+    assert encode_outside_temperature(-3) == bytes([0xFD])
+
+
+def test_encode_outside_temperature_no_value() -> None:
+    """No value is written as 80."""
+    assert encode_outside_temperature(None) == bytes([0x80])
+
+
+def test_encode_outside_temperature_rounds() -> None:
+    """Temperatures are rounded to whole degrees."""
+    assert encode_outside_temperature(2.6) == bytes([0x03])
+    assert encode_outside_temperature(-2.6) == bytes([0xFD])
+
+
+def test_encode_outside_temperature_clamps() -> None:
+    """Out-of-range temperatures are clamped, never encoded as no value."""
+    assert encode_outside_temperature(200) == bytes([0x7F])
+    assert encode_outside_temperature(-200) == bytes([0x81])
+
+
 async def test_read_node() -> None:
-    """Info and battery are read, then the connection is closed."""
-    client = mock_client({INFO_UUID: b"\x01\x02", BATTERY_UUID: b"\xa4\x10"})
+    """Info and battery are read, the temperature is written, then the connection is closed."""
+    client = mock_client({INFO_UUID: b"\x02\x02", BATTERY_UUID: b"\xa4\x10"})
     with patch_connection(client):
-        data = await read_node(MagicMock())
-    assert data == NodeData(protocol_version=1, firmware_variant=2, battery_mv=4260)
+        data = await read_node(MagicMock(), b"\xfd")
+    assert data == NodeData(protocol_version=2, firmware_variant=2, battery_mv=4260)
+    client.write_gatt_char.assert_awaited_once_with(
+        OUTSIDE_TEMPERATURE_UUID, b"\xfd", response=True
+    )
     client.disconnect.assert_awaited_once()
 
 
-async def test_read_node_protocol_mismatch() -> None:
-    """With another protocol version the battery is not read."""
-    client = mock_client({INFO_UUID: b"\x02\x02"})
+async def test_read_node_without_temperature() -> None:
+    """Without a weather source nothing is written."""
+    client = mock_client({INFO_UUID: b"\x02\x02", BATTERY_UUID: b"\xa4\x10"})
     with patch_connection(client):
-        data = await read_node(MagicMock())
-    assert data == NodeData(protocol_version=2, firmware_variant=2, battery_mv=None)
+        data = await read_node(MagicMock(), None)
+    assert data.battery_mv == 4260
+    client.write_gatt_char.assert_not_awaited()
+
+
+async def test_read_node_protocol_mismatch() -> None:
+    """With another protocol version the battery is not read and nothing is written."""
+    client = mock_client({INFO_UUID: b"\x01\x02"})
+    with patch_connection(client):
+        data = await read_node(MagicMock(), b"\xfd")
+    assert data == NodeData(protocol_version=1, firmware_variant=2, battery_mv=None)
     client.read_gatt_char.assert_awaited_once_with(INFO_UUID)
+    client.write_gatt_char.assert_not_awaited()
     client.disconnect.assert_awaited_once()
 
 
@@ -78,5 +119,5 @@ async def test_read_node_disconnects_on_error() -> None:
     client = mock_client({})
     client.read_gatt_char.side_effect = BleakError("read failed")
     with patch_connection(client), pytest.raises(BleakError):
-        await read_node(MagicMock())
+        await read_node(MagicMock(), None)
     client.disconnect.assert_awaited_once()

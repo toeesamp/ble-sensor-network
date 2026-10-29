@@ -18,12 +18,9 @@ async def async_setup_entry(
 ) -> bool:
     """Set up a BLE sensor node from a config entry."""
 
-    address = entry.unique_id
-    assert address is not None
-
     # The node is asleep most of the time, so setup does not connect to it.
     # The coordinator reads it the next time it wakes and advertises.
-    coordinator = BleSensorNetworkCoordinator(hass, address)
+    coordinator = BleSensorNetworkCoordinator(hass, entry)
     entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

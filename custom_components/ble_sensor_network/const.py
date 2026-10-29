@@ -10,10 +10,14 @@ DOMAIN = "ble_sensor_network"
 SERVICE_UUID = "ff920001-0445-4d1d-9252-a464832d847b"
 INFO_UUID = "ff920002-0445-4d1d-9252-a464832d847b"
 BATTERY_UUID = "ff920003-0445-4d1d-9252-a464832d847b"
+OUTSIDE_TEMPERATURE_UUID = "ff920004-0445-4d1d-9252-a464832d847b"
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 
 FIRMWARE_VARIANTS = {1: "Arduino C++", 2: "MicroPython"}
+
+# Options key for the weather entity whose temperature is sent to the node
+CONF_WEATHER_ENTITY = "weather_entity"
 
 # Seconds between node wakes (development value, see the wake cycle in the protocol)
 WAKE_INTERVAL = 60

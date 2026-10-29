@@ -16,12 +16,18 @@ from homeassistant.components.bluetooth import (
 from homeassistant.components.bluetooth.active_update_coordinator import (
     ActiveBluetoothDataUpdateCoordinator,
 )
+from homeassistant.components.weather import (
+    ATTR_WEATHER_TEMPERATURE,
+    ATTR_WEATHER_TEMPERATURE_UNIT,
+)
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import UnitOfTemperature
+from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.util.unit_conversion import TemperatureConverter
 
-from .const import AVAILABILITY_TIMEOUT, FIRMWARE_VARIANTS
-from .node import NodeData, read_node
+from .const import AVAILABILITY_TIMEOUT, CONF_WEATHER_ENTITY, FIRMWARE_VARIANTS
+from .node import NodeData, encode_outside_temperature, read_node
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,11 +39,28 @@ def is_available(last_read_time: float, now: float) -> bool:
     return now - last_read_time < AVAILABILITY_TIMEOUT
 
 
+def outside_temperature_celsius(state: State | None) -> float | None:
+    """Return a weather entity's current temperature in °C, or None if it has none."""
+    if (
+        state is None
+        or (temperature := state.attributes.get(ATTR_WEATHER_TEMPERATURE)) is None
+    ):
+        return None
+    return TemperatureConverter.convert(
+        temperature,
+        state.attributes[ATTR_WEATHER_TEMPERATURE_UNIT],
+        UnitOfTemperature.CELSIUS,
+    )
+
+
 class BleSensorNetworkCoordinator(ActiveBluetoothDataUpdateCoordinator[NodeData]):
     """Coordinator that reads a node each time it wakes and advertises."""
 
-    def __init__(self, hass: HomeAssistant, address: str) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         """Initialize the coordinator."""
+        address = entry.unique_id
+        assert address is not None
+        self._entry = entry
         super().__init__(
             hass,
             _LOGGER,
@@ -84,8 +107,15 @@ class BleSensorNetworkCoordinator(ActiveBluetoothDataUpdateCoordinator[NodeData]
         return True
 
     async def _poll(self, service_info: BluetoothServiceInfoBleak) -> NodeData:
-        """Connect to the node and read it."""
-        return await read_node(service_info.device)
+        """Connect to the node, read it and send it the outside temperature."""
+        # Read on every wake, so a changed option applies without a reload.
+        entity_id = self._entry.options.get(CONF_WEATHER_ENTITY)
+        outside_temperature = None
+        if entity_id is not None:
+            outside_temperature = encode_outside_temperature(
+                outside_temperature_celsius(self.hass.states.get(entity_id))
+            )
+        return await read_node(service_info.device, outside_temperature)
 
     @callback
     @override

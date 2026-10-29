@@ -17,6 +17,18 @@
       }
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "weather_entity": "Weather entity"
+        },
+        "data_description": {
+          "weather_entity": "The node's display shows this weather entity's current temperature."
+        }
+      }
+    }
+  },
   "entity": {
     "sensor": {
       "battery_voltage": {

@@ -12,10 +12,17 @@ from homeassistant.components.bluetooth import (
     BluetoothServiceInfo,
     async_discovered_service_info,
 )
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.const import CONF_ADDRESS
+from homeassistant.core import callback
+from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
-from .const import DOMAIN, SERVICE_UUID
+from .const import CONF_WEATHER_ENTITY, DOMAIN, SERVICE_UUID
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,6 +41,15 @@ class BleSensorNetworkConfigFlow(ConfigFlow, domain=DOMAIN):
         """Initialize the config flow."""
         self._discovery_info: BluetoothServiceInfo | None = None
         self._discovered_devices: dict[str, BluetoothServiceInfo] = {}
+
+    @staticmethod
+    @callback
+    @override
+    def async_get_options_flow(
+        config_entry: ConfigEntry,
+    ) -> BleSensorNetworkOptionsFlow:
+        """Get the options flow."""
+        return BleSensorNetworkOptionsFlow()
 
     @override
     async def async_step_bluetooth(
@@ -105,5 +121,30 @@ class BleSensorNetworkConfigFlow(ConfigFlow, domain=DOMAIN):
                 {
                     probatio.Required(CONF_ADDRESS): probatio.In(titles),
                 },
+            ),
+        )
+
+
+class BleSensorNetworkOptionsFlow(OptionsFlow):
+    """Handle the options of a BLE sensor node."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose the weather entity whose temperature the node shows."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+
+        schema = probatio.Schema(
+            {
+                probatio.Optional(CONF_WEATHER_ENTITY): EntitySelector(
+                    EntitySelectorConfig(domain="weather")
+                ),
+            }
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, self.config_entry.options
             ),
         )
