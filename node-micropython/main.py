@@ -55,6 +55,7 @@ _SLEEP_MS = 60_000
 ble = bluetooth.BLE()
 ble.active(True)
 ble.config(addr_mode=0)  # public address
+ble.config(gap_name=_NAME)  # name a connected client reads; default is "MPY ESP32"
 
 service = aioble.Service(_SERVICE_UUID)
 info_char = aioble.Characteristic(service, _INFO_UUID, read=True)

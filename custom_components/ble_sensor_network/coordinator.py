@@ -160,8 +160,8 @@ class BleSensorNetworkCoordinator(ActiveBluetoothDataUpdateCoordinator[NodeData]
     def _async_update_device_info(self) -> None:
         """Show the node's firmware variant and protocol version on the device."""
         device_registry = dr.async_get(self.hass)
-        device = device_registry.async_get_device(
-            connections={(dr.CONNECTION_BLUETOOTH, self.address)}
+        device = device_registry.async_get_device_by_connection(
+            (dr.CONNECTION_BLUETOOTH, self.address), self._entry.entry_id
         )
         if device is None:
             return
