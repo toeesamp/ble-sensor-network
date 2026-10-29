@@ -69,6 +69,18 @@ The times below are development values.
 6. If the outside temperature changed, the node redraws the display.
 7. The node goes back to deep sleep.
 
+## Display
+
+Both firmwares draw the same layout. Changing the layout does not change the
+protocol version.
+
+- Landscape, 250 × 122 visible pixels, black on white.
+- Only the outside temperature, centred, about 40 px tall: `-3°C`, or `--`
+  for no value.
+- The node redraws only when the written value differs from the last one it
+  drew. If nothing was written, it does not redraw.
+- Full refresh, then the panel is put into deep sleep (command `0x10`).
+
 ## Characteristics
 
 Values are integers with a fixed scale. Multi-byte values are little-endian.
