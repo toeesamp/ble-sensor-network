@@ -17,6 +17,7 @@ ff92xxxx-0445-4d1d-9252-a464832d847b
 | `ff920001-0445-4d1d-9252-a464832d847b` | service |
 | `ff920002-0445-4d1d-9252-a464832d847b` | info characteristic |
 | `ff920003-0445-4d1d-9252-a464832d847b` | battery voltage characteristic |
+| `ff920004-0445-4d1d-9252-a464832d847b` | outside temperature characteristic |
 
 All nodes use the same UUIDs. A node is identified by its BLE address.
 
@@ -61,9 +62,12 @@ The times below are development values.
 1. The node sleeps in deep sleep for 60 s, then wakes on a timer.
 2. It measures the battery voltage once and sets the characteristic values.
 3. It advertises with a 100 ms interval for at most 10 s.
-4. Home Assistant connects, reads the characteristics and disconnects.
-5. The node goes back to deep sleep when Home Assistant disconnects, when no
+4. Home Assistant connects, reads the characteristics, writes the outside
+   temperature and disconnects.
+5. The advertising and connection end when Home Assistant disconnects, when no
    connection comes within 10 s, or when a connection lasts longer than 10 s.
+6. If the outside temperature changed, the node redraws the display.
+7. The node goes back to deep sleep.
 
 ## Characteristics
 
@@ -73,13 +77,20 @@ Values are integers with a fixed scale. Multi-byte values are little-endian.
 |---|---|---|---|
 | `0002` | info | read | 2 bytes, see below |
 | `0003` | battery voltage | read | `uint16`, millivolts |
+| `0004` | outside temperature | write | `int8`, whole °C; `0x80` = no value |
 
 Info:
 
 | Byte | Content |
 |---|---|
-| 0 | protocol version, `uint8`, currently `1` |
+| 0 | protocol version, `uint8`, currently `2` |
 | 1 | firmware variant: `1` = Arduino C++, `2` = MicroPython |
 
+Outside temperature is written with a write request (with response). Home
+Assistant writes it on every connection; if no weather source is configured,
+it does not write. `0x80` means the weather source has no value; the node
+shows `--`.
+
 Examples: a battery voltage of 4112 mV is sent as the bytes `10 10`.
-A MicroPython node running protocol version 1 sends info as `01 02`.
+A MicroPython node running protocol version 2 sends info as `02 02`.
+An outside temperature of −3 °C is written as `fd`.
