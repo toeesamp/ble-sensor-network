@@ -88,7 +88,7 @@ def main():
         return
     asyncio.run(wake_cycle())
     print_outside_temperature()
-    print("sleeping")
+    print("sleeping\n")
     machine.deepsleep(_SLEEP_MS)
 
 

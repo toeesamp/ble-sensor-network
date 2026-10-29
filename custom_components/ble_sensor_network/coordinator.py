@@ -2,10 +2,13 @@
 
 # Modified from Home Assistant core's medcom_ble integration (Apache License 2.0).
 
+import asyncio
 from datetime import datetime
 import logging
 import time
 from typing import override
+
+from bleak.exc import BleakError
 
 from homeassistant.components.bluetooth import (
     BluetoothChange,
@@ -31,6 +34,7 @@ from .const import (
     CONF_WEATHER_ENTITY,
     FIRMWARE_VARIANTS,
     POLL_MIN_INTERVAL,
+    POLL_TIMEOUT,
 )
 from .node import NodeData, encode_outside_temperature, read_node
 
@@ -135,7 +139,14 @@ class BleSensorNetworkCoordinator(ActiveBluetoothDataUpdateCoordinator[NodeData]
             outside_temperature = encode_outside_temperature(
                 outside_temperature_celsius(self.hass.states.get(entity_id))
             )
-        return await read_node(service_info.device, outside_temperature)
+        # A poll that outlived the wake would only catch the node's next wake.
+        try:
+            async with asyncio.timeout(POLL_TIMEOUT):
+                return await read_node(service_info.device, outside_temperature)
+        except TimeoutError as err:
+            raise BleakError(
+                f"No connection to the node within {POLL_TIMEOUT} s"
+            ) from err
 
     @callback
     @override

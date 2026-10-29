@@ -26,6 +26,10 @@ WAKE_INTERVAL = 60
 # since the previous one started.
 POLL_MIN_INTERVAL = WAKE_INTERVAL / 2
 
+# Seconds a poll may take. A node stays connected for at most 10 s (see the wake
+# cycle), so a poll that runs longer would only catch the node's next wake.
+POLL_TIMEOUT = 10
+
 # A node is unavailable when it has missed about two wakes.
 AVAILABILITY_TIMEOUT = 2 * WAKE_INTERVAL + 60
 AVAILABILITY_CHECK_INTERVAL = timedelta(seconds=30)
