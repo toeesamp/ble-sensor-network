@@ -1,7 +1,9 @@
 // BLE sensor node firmware (Arduino C++). Protocol: protocol/README.md.
 
 #include <Arduino.h>
+#include <DallasTemperature.h>
 #include <NimBLEDevice.h>
+#include <OneWire.h>
 
 constexpr char SERVICE_UUID[] = "ff920001-0445-4d1d-9252-a464832d847b";
 constexpr char INFO_UUID[] = "ff920002-0445-4d1d-9252-a464832d847b";
@@ -20,10 +22,20 @@ constexpr int16_t NO_TEMPERATURE_PROBE = INT16_MIN;  // 0x8000
 constexpr uint8_t BATTERY_PIN = 35;
 constexpr uint32_t BATTERY_DIVIDER = 2;
 
+// DS18B20 temperature probe on GPIO32, read at 10-bit resolution (0.25 °C).
+constexpr uint8_t PROBE_PIN = 32;
+constexpr uint8_t PROBE_RESOLUTION = 10;
+
 constexpr uint16_t ADV_INTERVAL = 160;  // 100 ms in units of 0.625 ms
 constexpr uint32_t ADV_TIMEOUT_MS = 10'000;
 constexpr uint32_t CONNECTION_TIMEOUT_MS = 10'000;
 constexpr uint64_t SLEEP_US = 60'000'000ULL;
+
+OneWire oneWire(PROBE_PIN);
+DallasTemperature probe(&oneWire);
+DeviceAddress probeAddress;
+bool probeFound = false;
+unsigned long probeStarted;
 
 NimBLECharacteristic* infoChar;
 NimBLECharacteristic* batteryChar;
@@ -44,6 +56,41 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     disconnected = true;
   }
 };
+
+// Starts a temperature conversion without waiting for it.
+void startProbeConversion() {
+  probe.begin();
+  if (!probe.getAddress(probeAddress, 0)) {
+    Serial.println("temperature probe error: not found");
+    return;
+  }
+  probe.setResolution(probeAddress, PROBE_RESOLUTION);
+  probe.setWaitForConversion(false);
+  probeStarted = probe.requestTemperatures().timestamp;
+  probeFound = true;
+}
+
+// Returns the probe temperature in 0.01 °C, or the no-value marker.
+int16_t readProbe() {
+  if (!probeFound) {
+    return NO_TEMPERATURE_PROBE;
+  }
+  const unsigned long conversionMs =
+      DallasTemperature::millisToWaitForConversion(PROBE_RESOLUTION);
+  const unsigned long elapsed = millis() - probeStarted;
+  if (elapsed < conversionMs) {
+    delay(conversionMs - elapsed);
+  }
+  // In 1/128 °C; the library's error values are all at or below this.
+  const int32_t raw = probe.getTemp(probeAddress);
+  if (raw <= DEVICE_DISCONNECTED_RAW) {
+    Serial.println("temperature probe error: read failed");
+    return NO_TEMPERATURE_PROBE;
+  }
+  // At 10-bit resolution the two lowest bits of the sensor's 1/16 °C value
+  // are undefined; here they are shifted left by 3.
+  return int16_t((raw & ~0x18) * 100 / 128);
+}
 
 void setUpBle() {
   NimBLEDevice::init(NAME);  // also the name a connected client reads
@@ -90,8 +137,9 @@ void wakeCycle(int16_t probeCenti) {
   const uint16_t batteryMv = readBatteryMv();
   const uint8_t battery[] = {uint8_t(batteryMv & 0xFF), uint8_t(batteryMv >> 8)};
   batteryChar->setValue(battery, sizeof(battery));
-  const uint16_t probe = uint16_t(probeCenti);
-  const uint8_t probeBytes[] = {uint8_t(probe & 0xFF), uint8_t(probe >> 8)};
+  const uint16_t probeValue = uint16_t(probeCenti);
+  const uint8_t probeBytes[] = {uint8_t(probeValue & 0xFF),
+                                uint8_t(probeValue >> 8)};
   temperatureProbeChar->setValue(probeBytes, sizeof(probeBytes));
   // Empty until Home Assistant writes it during this wake.
   outsideTemperatureChar->setValue(static_cast<const uint8_t*>(nullptr), 0);
@@ -126,8 +174,12 @@ int8_t readOutsideTemperature() {
 
 void setup() {
   Serial.begin(115200);
+  // Started before Bluetooth, so the conversion runs while Bluetooth starts up.
+  startProbeConversion();
   setUpBle();
-  wakeCycle(NO_TEMPERATURE_PROBE);
+  const int16_t probeCenti = readProbe();
+  Serial.printf("temperature probe: %.2f\n", probeCenti / 100.0);
+  wakeCycle(probeCenti);
   const int8_t outside = readOutsideTemperature();
   if (outside != NO_TEMPERATURE) {
     Serial.printf("outside temperature: %d\n", outside);
