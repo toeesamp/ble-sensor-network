@@ -5,6 +5,12 @@
 #include <NimBLEDevice.h>
 #include <OneWire.h>
 
+#include <cstdlib>
+#include <cstring>
+
+#include "epd.h"
+#include "font8x8.h"
+
 constexpr char SERVICE_UUID[] = "ff920001-0445-4d1d-9252-a464832d847b";
 constexpr char INFO_UUID[] = "ff920002-0445-4d1d-9252-a464832d847b";
 constexpr char BATTERY_UUID[] = "ff920003-0445-4d1d-9252-a464832d847b";
@@ -26,16 +32,51 @@ constexpr uint32_t BATTERY_DIVIDER = 2;
 constexpr uint8_t PROBE_PIN = 32;
 constexpr uint8_t PROBE_RESOLUTION = 10;
 
+// E-paper display pins on the LilyGO T5 V2.3.1
+constexpr int8_t EPD_SCK = 18;
+constexpr int8_t EPD_MOSI = 23;
+constexpr uint8_t EPD_CS = 5;
+constexpr uint8_t EPD_DC = 17;
+constexpr uint8_t EPD_RST = 16;
+constexpr uint8_t EPD_BUSY = 4;
+
+// Landscape screen; the display's memory is portrait.
+constexpr int SCREEN_WIDTH = 250;
+constexpr int SCREEN_HEIGHT = 122;
+
+// Each pixel of the 8x8 font is drawn as a block of this size.
+constexpr int TEXT_SCALE = 4;
+
+// The 8x8 font has no degree sign, so it is drawn from these rows.
+constexpr uint8_t DEGREE_GLYPH[] = {0x30, 0x48, 0x48, 0x30, 0x00, 0x00, 0x00, 0x00};
+
+// A full refresh after this many partial ones clears the ghosting.
+constexpr uint8_t PARTIAL_REFRESHES_PER_FULL = 9;
+
 constexpr uint16_t ADV_INTERVAL = 160;  // 100 ms in units of 0.625 ms
 constexpr uint32_t ADV_TIMEOUT_MS = 10'000;
 constexpr uint32_t CONNECTION_TIMEOUT_MS = 10'000;
 constexpr uint64_t SLEEP_US = 60'000'000ULL;
+
+// What the display shows. RTC memory survives deep sleep and is set to these
+// initial values at power-on, when what the display shows is unknown.
+struct Shown {
+  bool valid;
+  int16_t probeTenths;  // 0.1 °C
+  int8_t outside;       // °C
+  uint8_t partialCount;  // partial refreshes since the last full one
+};
+RTC_DATA_ATTR Shown shown = {false, NO_TEMPERATURE_PROBE, NO_TEMPERATURE, 0};
 
 OneWire oneWire(PROBE_PIN);
 DallasTemperature probe(&oneWire);
 DeviceAddress probeAddress;
 bool probeFound = false;
 unsigned long probeStarted;
+
+// Globals, because two 4000-byte images would not fit on the stack.
+Epd display(EPD_SCK, EPD_MOSI, EPD_CS, EPD_DC, EPD_RST, EPD_BUSY);
+uint8_t oldImage[Epd::BUFFER_SIZE];
 
 NimBLECharacteristic* infoChar;
 NimBLECharacteristic* batteryChar;
@@ -131,6 +172,144 @@ uint16_t readBatteryMv() {
   return analogReadMilliVolts(BATTERY_PIN) * BATTERY_DIVIDER;
 }
 
+// Round 0.01 °C to tenths, halves away from zero.
+int16_t roundToTenths(int16_t centi) {
+  const int16_t tenths = (abs(centi) + 5) / 10;
+  return centi >= 0 ? tenths : -tenths;
+}
+
+void probeText(int16_t tenths, char* text, size_t size) {
+  if (tenths == NO_TEMPERATURE_PROBE) {
+    snprintf(text, size, "--");
+    return;
+  }
+  snprintf(text, size, "%s%d.%d°C", tenths < 0 ? "-" : "", abs(tenths) / 10,
+           abs(tenths) % 10);
+}
+
+void outsideText(int8_t celsius, char* text, size_t size) {
+  if (celsius == NO_TEMPERATURE) {
+    snprintf(text, size, "--");
+    return;
+  }
+  snprintf(text, size, "%d°C", celsius);
+}
+
+// "°" is two bytes in UTF-8 (C2 B0); the text is otherwise ASCII.
+constexpr char DEGREE_FIRST_BYTE = '\xC2';
+constexpr char DEGREE_SECOND_BYTE = '\xB0';
+
+// Whether pixel (gx, gy) of a character's 8x8 glyph is set.
+bool glyphPixel(char c, int gx, int gy) {
+  if (c == DEGREE_SECOND_BYTE) {
+    return (DEGREE_GLYPH[gy] >> (7 - gx)) & 1;
+  }
+  // Like framebuf.text(): other characters become character 127.
+  if (c < 32 || c > 127) {
+    c = 127;
+  }
+  // One byte per column, the top pixel in the lowest bit.
+  return (font_petme128_8x8[(c - 32) * 8 + gx] >> gy) & 1;
+}
+
+// Draw text centred horizontally on the landscape screen.
+void drawLargeText(const char* text, int top) {
+  int glyphs = 0;
+  for (const char* p = text; *p; p++) {
+    if (*p != DEGREE_FIRST_BYTE) {
+      glyphs++;
+    }
+  }
+  const int charSize = 8 * TEXT_SCALE;
+  const int left = (SCREEN_WIDTH - glyphs * charSize) / 2;
+  int i = 0;
+  for (const char* p = text; *p; p++) {
+    if (*p == DEGREE_FIRST_BYTE) {
+      continue;
+    }
+    for (int gy = 0; gy < 8; gy++) {
+      for (int gx = 0; gx < 8; gx++) {
+        if (glyphPixel(*p, gx, gy)) {
+          const int x = left + (i * 8 + gx) * TEXT_SCALE;
+          const int y = top + gy * TEXT_SCALE;
+          // Landscape (x, y) is (y, 249 - x) in the display's memory.
+          display.fillRect(y, SCREEN_WIDTH - x - TEXT_SCALE, TEXT_SCALE,
+                           TEXT_SCALE, Epd::BLACK);
+        }
+      }
+    }
+    i++;
+  }
+}
+
+void drawTemperatures(int16_t probeTenths, int8_t outside) {
+  char probeLine[16];
+  char outsideLine[16];
+  probeText(probeTenths, probeLine, sizeof(probeLine));
+  outsideText(outside, outsideLine, sizeof(outsideLine));
+  display.fill(Epd::WHITE);
+  // Two lines with equal space above, between and below them.
+  const int lineHeight = 8 * TEXT_SCALE;
+  const int space = (SCREEN_HEIGHT - 2 * lineHeight) / 3;
+  drawLargeText(probeLine, space);
+  drawLargeText(outsideLine, 2 * space + lineHeight);
+}
+
+// Returns false if Home Assistant wrote nothing during this wake.
+bool readOutsideTemperature(int8_t& outside) {
+  const NimBLEAttValue value = outsideTemperatureChar->getValue();
+  if (value.size() != 1) {
+    return false;
+  }
+  outside = int8_t(value.data()[0]);
+  return true;
+}
+
+void showTemperatures(int16_t probeCenti) {
+  int8_t outside;
+  if (!readOutsideTemperature(outside)) {
+    Serial.println("no outside temperature");
+    outside = shown.valid ? shown.outside : NO_TEMPERATURE;
+  }
+  const int16_t probeTenths = probeCenti == NO_TEMPERATURE_PROBE
+                                  ? NO_TEMPERATURE_PROBE
+                                  : roundToTenths(probeCenti);
+  if (shown.valid && probeTenths == shown.probeTenths &&
+      outside == shown.outside) {
+    Serial.println("temperatures unchanged");
+    return;
+  }
+  char probeLine[16];
+  char outsideLine[16];
+  probeText(probeTenths, probeLine, sizeof(probeLine));
+  outsideText(outside, outsideLine, sizeof(outsideLine));
+  display.begin();
+  uint8_t partialCount;
+  bool ok;
+  if (!shown.valid || shown.partialCount >= PARTIAL_REFRESHES_PER_FULL) {
+    Serial.printf("drawing %s / %s (full refresh)\n", probeLine, outsideLine);
+    drawTemperatures(probeTenths, outside);
+    ok = display.show();
+    partialCount = 0;
+  } else {
+    Serial.printf("drawing %s / %s (partial refresh)\n", probeLine,
+                  outsideLine);
+    // The panel's own memory is not reliable after deep sleep, so the
+    // image it shows now is drawn again from the values in RTC memory.
+    drawTemperatures(shown.probeTenths, shown.outside);
+    memcpy(oldImage, display.buffer, Epd::BUFFER_SIZE);
+    drawTemperatures(probeTenths, outside);
+    ok = display.showPartial(oldImage);
+    partialCount = shown.partialCount + 1;
+  }
+  if (!ok) {
+    Serial.println("display error: busy timeout");
+    return;
+  }
+  display.sleep();
+  shown = {true, probeTenths, outside, partialCount};
+}
+
 void wakeCycle(int16_t probeCenti) {
   const uint8_t info[] = {PROTOCOL_VERSION, FIRMWARE_VARIANT};
   infoChar->setValue(info, sizeof(info));
@@ -163,15 +342,6 @@ void wakeCycle(int16_t probeCenti) {
   }
 }
 
-int8_t readOutsideTemperature() {
-  const NimBLEAttValue value = outsideTemperatureChar->getValue();
-  if (value.size() != 1) {
-    Serial.println("no outside temperature");
-    return NO_TEMPERATURE;
-  }
-  return int8_t(value.data()[0]);
-}
-
 void setup() {
   Serial.begin(115200);
   // Started before Bluetooth, so the conversion runs while Bluetooth starts up.
@@ -180,10 +350,7 @@ void setup() {
   const int16_t probeCenti = readProbe();
   Serial.printf("temperature probe: %.2f\n", probeCenti / 100.0);
   wakeCycle(probeCenti);
-  const int8_t outside = readOutsideTemperature();
-  if (outside != NO_TEMPERATURE) {
-    Serial.printf("outside temperature: %d\n", outside);
-  }
+  showTemperatures(probeCenti);
   Serial.println("sleeping\n");
   // Deep sleep would cut off text still being sent.
   Serial.flush();
