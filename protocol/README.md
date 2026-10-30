@@ -77,15 +77,18 @@ Both firmwares draw the same layout. Changing the layout does not change the
 protocol version.
 
 - Landscape, 250 × 122 visible pixels, black on white.
-- Two lines, centred, each about 40 px tall: the temperature probe on top, the
-  outside temperature below. Whole °C, e.g. `21°C` and `-3°C`, or `--` for no
-  value.
-- The temperature probe value is rounded to the nearest whole degree, halves
-  away from zero (21.5 → 22, −2.5 → −3).
+- Two lines, centred, each 32 px tall: the temperature probe on top in tenths
+  of °C, e.g. `21.3°C`, and the outside temperature below in whole °C, e.g.
+  `-3°C`. `--` for no value.
+- The temperature probe value is rounded to the nearest tenth, halves away
+  from zero (21.25 → 21.3, −2.25 → −2.3).
 - The node redraws only when a shown value differs from the last one it drew.
   If Home Assistant wrote nothing, the outside line keeps the last value drawn,
   or `--` if there is none yet.
-- Full refresh, then the panel is put into deep sleep (command `0x10`).
+- Redraws use partial refresh, with the waveform and voltages of Waveshare's
+  `epd2in13_V3` driver. After 9 partial refreshes, or when the node does not
+  know what the display shows (e.g. after power-on), the next redraw is a full
+  refresh. Then the panel is put into deep sleep (command `0x10`).
 
 ## Characteristics
 

@@ -52,10 +52,17 @@ _SCREEN_WIDTH = 250
 _SCREEN_HEIGHT = 122
 
 # Each pixel of the 8x8 font is drawn as a block of this size.
-_TEXT_SCALE = 5
+_TEXT_SCALE = 4
 
 # The 8x8 font has no degree sign, so it is drawn from these rows.
 _DEGREE_GLYPH = b"\x30\x48\x48\x30\x00\x00\x00\x00"
+
+# A full refresh after this many partial ones clears the ghosting.
+_PARTIAL_REFRESHES_PER_FULL = 9
+
+# Kept in RTC memory: the probe in 0.1 °C, the outside temperature in °C, and
+# the partial refreshes since the last full one.
+_SHOWN_FORMAT = "<hbB"
 
 _ADV_INTERVAL_US = 100_000
 _ADV_TIMEOUT_MS = 10_000
@@ -125,13 +132,20 @@ def read_battery_mv():
     return adc.read_uv() * _BATTERY_DIVIDER // 1000
 
 
-def round_half_away(centi):
-    """Round 0.01 °C to whole degrees, halves away from zero."""
-    whole = (abs(centi) + 50) // 100
-    return whole if centi >= 0 else -whole
+def round_to_tenths(centi):
+    """Round 0.01 °C to tenths, halves away from zero."""
+    tenths = (abs(centi) + 5) // 10
+    return tenths if centi >= 0 else -tenths
 
 
-def temperature_text(celsius):
+def probe_text(tenths):
+    if tenths == _NO_TEMPERATURE_PROBE:
+        return "--"
+    sign = "-" if tenths < 0 else ""
+    return "{}{}.{}°C".format(sign, abs(tenths) // 10, abs(tenths) % 10)
+
+
+def outside_text(celsius):
     return "--" if celsius == _NO_TEMPERATURE else "{}°C".format(celsius)
 
 
@@ -162,11 +176,24 @@ def draw_large_text(display, text, top):
                     )
 
 
+def draw_temperatures(display, probe_tenths, outside):
+    display.fill(epd.WHITE)
+    # Two lines with equal space above, between and below them.
+    line_height = 8 * _TEXT_SCALE
+    space = (_SCREEN_HEIGHT - 2 * line_height) // 3
+    draw_large_text(display, probe_text(probe_tenths), space)
+    draw_large_text(display, outside_text(outside), 2 * space + line_height)
+
+
 def show_temperatures(probe_centi):
-    # RTC memory survives deep sleep and holds the two values last drawn.
+    # RTC memory survives deep sleep and holds what the display shows.
     rtc = RTC()
     last = rtc.memory()
-    last_outside = struct.unpack("bb", last)[1] if len(last) == 2 else _NO_TEMPERATURE
+    if len(last) == struct.calcsize(_SHOWN_FORMAT):
+        last_probe, last_outside, partial_count = struct.unpack(_SHOWN_FORMAT, last)
+    else:
+        # After power-on, or from older firmware: what the display shows is unknown.
+        last_probe, last_outside, partial_count = None, _NO_TEMPERATURE, None
     data = bytes(outside_temperature_char.read())
     if len(data) == 1:
         (outside,) = struct.unpack("b", data)
@@ -174,26 +201,31 @@ def show_temperatures(probe_centi):
         print("no outside temperature")
         outside = last_outside
     if probe_centi == _NO_TEMPERATURE_PROBE:
-        probe_whole = _NO_TEMPERATURE
+        probe_tenths = _NO_TEMPERATURE_PROBE
     else:
-        probe_whole = round_half_away(probe_centi)
-    shown = struct.pack("bb", probe_whole, outside)
-    if shown == last:
+        probe_tenths = round_to_tenths(probe_centi)
+    if (probe_tenths, outside) == (last_probe, last_outside):
         print("temperatures unchanged")
         return
-    top_text = temperature_text(probe_whole)
-    bottom_text = temperature_text(outside)
-    print("drawing", top_text, "/", bottom_text)
+    texts = (probe_text(probe_tenths), outside_text(outside))
     spi = SPI(2, baudrate=4_000_000, sck=Pin(_EPD_SCK), mosi=Pin(_EPD_MOSI))
     display = epd.EPD(spi, _EPD_CS, _EPD_DC, _EPD_RST, _EPD_BUSY)
-    display.fill(epd.WHITE)
-    # Two lines with equal space above, between and below them.
-    space = (_SCREEN_HEIGHT - 2 * 8 * _TEXT_SCALE) // 3
-    draw_large_text(display, top_text, space)
-    draw_large_text(display, bottom_text, 2 * space + 8 * _TEXT_SCALE)
-    display.show()
+    if partial_count is None or partial_count >= _PARTIAL_REFRESHES_PER_FULL:
+        print("drawing", texts[0], "/", texts[1], "(full refresh)")
+        draw_temperatures(display, probe_tenths, outside)
+        display.show()
+        partial_count = 0
+    else:
+        print("drawing", texts[0], "/", texts[1], "(partial refresh)")
+        # The panel's own memory is not reliable after deep sleep, so the
+        # image it shows now is drawn again from the values in RTC memory.
+        draw_temperatures(display, last_probe, last_outside)
+        old_image = bytes(display.buffer)
+        draw_temperatures(display, probe_tenths, outside)
+        display.show_partial(old_image)
+        partial_count += 1
     display.sleep()
-    rtc.memory(shown)
+    rtc.memory(struct.pack(_SHOWN_FORMAT, probe_tenths, outside, partial_count))
 
 
 async def wake_cycle(probe_centi):

@@ -11,12 +11,61 @@ _HEIGHT = 250
 
 _BUSY_TIMEOUT_MS = 10_000
 
+# The panel's built-in partial refresh waveform does not change any pixels, so
+# partial refresh loads this one, and the voltages in show_partial(). Both are
+# from the Waveshare team's epd2in13_V3.py
+# (https://github.com/waveshareteam/e-Paper), under this license:
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documnetation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to  whom the Software is
+# furished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in
+# all copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS OR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+# THE SOFTWARE.
+_PARTIAL_WAVEFORM = bytes(
+    (
+        # Voltage steps
+        0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        # Phase lengths and repeat counts
+        0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        # Frame rate
+        0x22, 0x22, 0x22, 0x22, 0x22, 0x22,
+        0x00, 0x00, 0x00,
+    )
+)
+
 WHITE = 1
 BLACK = 0
 
 
 class EPD(framebuf.FrameBuffer):
-    """Draw into this framebuffer, then call show() and sleep()."""
+    """Draw into this framebuffer, then call show() or show_partial(), and sleep()."""
 
     def __init__(self, spi, cs, dc, rst, busy):
         self._spi = spi
@@ -43,8 +92,7 @@ class EPD(framebuf.FrameBuffer):
                 raise OSError("display busy timeout")
             time.sleep_ms(10)
 
-    def show(self):
-        """Send the buffer and do a full refresh (about 4 s)."""
+    def _start(self):
         # A hardware reset also wakes the panel from deep sleep.
         self._rst(0)
         time.sleep_ms(10)
@@ -59,12 +107,38 @@ class EPD(framebuf.FrameBuffer):
         self._command(0x18, b"\x80")  # internal temperature sensor
         self._command(0x44, b"\x00\x0f")  # RAM X range: bytes 0-15
         self._command(0x45, b"\x00\x00\xf9\x00")  # RAM Y range: rows 0-249
+
+    def _write_ram(self, command, buffer):
         self._command(0x4E, b"\x00")  # RAM X counter
         self._command(0x4F, b"\x00\x00")  # RAM Y counter
-        self._command(0x24, self.buffer)  # write the image
-        self._command(0x22, b"\xf7")  # full update, panel powers on and off
+        self._command(command, buffer)
+
+    def _update(self, mode):
+        self._command(0x22, bytes([mode]))
         self._command(0x20)  # start the update
         self._wait_idle()
+
+    def show(self):
+        """Send the buffer and do a full refresh (about 3.7 s)."""
+        self._start()
+        self._write_ram(0x24, self.buffer)  # write the image
+        self._update(0xF7)  # full update, panel powers on and off
+
+    def show_partial(self, old_image):
+        """Send the buffer and do a partial refresh (about 0.7 s).
+
+        old_image is what the display shows now; only the pixels that differ
+        from it change.
+        """
+        self._start()
+        self._write_ram(0x26, old_image)  # the image shown now
+        self._write_ram(0x24, self.buffer)  # the new image
+        self._command(0x32, _PARTIAL_WAVEFORM)
+        self._command(0x3F, b"\x22")  # end option
+        self._command(0x03, b"\x17")  # gate voltage
+        self._command(0x04, b"\x41\x00\x32")  # source voltages
+        self._command(0x2C, b"\x36")  # VCOM
+        self._update(0xCF)  # partial update with the loaded waveform, power on and off
 
     def sleep(self):
         """Put the panel into deep sleep; the image stays visible."""
