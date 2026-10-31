@@ -12,6 +12,9 @@ dev = [
     "esptool>=5.6.0",
     "mpremote>=1.29.0",
 ]
+# Editor stubs for the MicroPython firmware (MicroPython 1.29.0 on the node),
+# installed into node-micropython/typings, not into the virtual environment.
+micropython-stubs = ["micropython-esp32-stubs==1.29.0.post1"]
 
 [tool.uv]
 package = false
@@ -19,6 +22,15 @@ package = false
 [tool.pytest.ini_options]
 pythonpath = ["."]
 asyncio_mode = "auto"
+
+[tool.ruff]
+# The MicroPython modules import each other by bare name (import epd).
+src = [".", "node-micropython"]
+
+[tool.ruff.lint.per-file-ignores]
+# UP: MicroPython lacks some Python 3 replacements (its asyncio.TimeoutError is
+# not the built-in TimeoutError). BLE001: an error must not keep the node awake.
+"node-micropython/*" = ["UP", "BLE001"]
 
 [tool.ruff.lint.isort]
 force-sort-within-sections = true
