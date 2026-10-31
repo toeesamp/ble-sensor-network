@@ -10,6 +10,7 @@
 
 #include "epd.h"
 #include "font8x8.h"
+#include "phases.h"
 
 constexpr char SERVICE_UUID[] = "ff920001-0445-4d1d-9252-a464832d847b";
 constexpr char INFO_UUID[] = "ff920002-0445-4d1d-9252-a464832d847b";
@@ -89,11 +90,14 @@ volatile bool disconnected = false;
 
 class ServerCallbacks : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer* server, NimBLEConnInfo& connInfo) override {
+    markPhase(Phase::Advertising, false);
+    markPhase(Phase::Connected, true);
     connected = true;
   }
 
   void onDisconnect(NimBLEServer* server, NimBLEConnInfo& connInfo,
                     int reason) override {
+    markPhase(Phase::Connected, false);
     disconnected = true;
   }
 };
@@ -288,25 +292,33 @@ void showTemperatures(int16_t probeCenti) {
   bool ok;
   if (!shown.valid || shown.partialCount >= PARTIAL_REFRESHES_PER_FULL) {
     Serial.printf("drawing %s / %s (full refresh)\n", probeLine, outsideLine);
+    markPhase(Phase::Drawing, true);
     drawTemperatures(probeTenths, outside);
+    markPhase(Phase::Drawing, false);
+    markPhase(Phase::Refresh, true);
     ok = display.show();
     partialCount = 0;
   } else {
     Serial.printf("drawing %s / %s (partial refresh)\n", probeLine,
                   outsideLine);
+    markPhase(Phase::Drawing, true);
     // The panel's own memory is not reliable after deep sleep, so the
     // image it shows now is drawn again from the values in RTC memory.
     drawTemperatures(shown.probeTenths, shown.outside);
     memcpy(oldImage, display.buffer, Epd::BUFFER_SIZE);
     drawTemperatures(probeTenths, outside);
+    markPhase(Phase::Drawing, false);
+    markPhase(Phase::Refresh, true);
     ok = display.showPartial(oldImage);
     partialCount = shown.partialCount + 1;
   }
   if (!ok) {
+    markPhase(Phase::Refresh, false);
     Serial.println("display error: busy timeout");
     return;
   }
   display.sleep();
+  markPhase(Phase::Refresh, false);
   shown = {true, probeTenths, outside, partialCount};
 }
 
@@ -323,11 +335,15 @@ void wakeCycle(int16_t probeCenti) {
   // Empty until Home Assistant writes it during this wake.
   outsideTemperatureChar->setValue(static_cast<const uint8_t*>(nullptr), 0);
 
+  markPhase(Phase::Setup, false);
+  markPhase(Phase::Advertising, true);
   NimBLEDevice::getAdvertising()->start(ADV_TIMEOUT_MS);
   uint32_t start = millis();
   while (!connected && millis() - start < ADV_TIMEOUT_MS) {
     delay(10);
   }
+  // The callbacks end these phases; this is for the timeouts.
+  markPhase(Phase::Advertising, false);
   if (!connected) {
     Serial.println("timeout");
     return;
@@ -337,12 +353,15 @@ void wakeCycle(int16_t probeCenti) {
   while (!disconnected && millis() - start < CONNECTION_TIMEOUT_MS) {
     delay(10);
   }
+  markPhase(Phase::Connected, false);
   if (!disconnected) {
     Serial.println("timeout");
   }
 }
 
 void setup() {
+  setUpPhaseMarkers();
+  markPhase(Phase::Setup, true);
   Serial.begin(115200);
   // Started before Bluetooth, so the conversion runs while Bluetooth starts up.
   startProbeConversion();
