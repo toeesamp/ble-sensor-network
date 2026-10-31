@@ -1,5 +1,8 @@
 """BLE sensor node firmware (MicroPython). Protocol: protocol/README.md."""
 
+# First, so that the setup phase covers the other imports.
+import phases  # isort: skip
+
 import asyncio
 import struct
 import time
@@ -9,8 +12,8 @@ import bluetooth
 import ds18x20
 import framebuf
 import machine
-import onewire
 from machine import ADC, RTC, SPI, Pin
+import onewire
 
 import epd
 
@@ -212,19 +215,26 @@ def show_temperatures(probe_centi):
     display = epd.EPD(spi, _EPD_CS, _EPD_DC, _EPD_RST, _EPD_BUSY)
     if partial_count is None or partial_count >= _PARTIAL_REFRESHES_PER_FULL:
         print("drawing", texts[0], "/", texts[1], "(full refresh)")
+        phases.mark(phases.DRAWING, True)
         draw_temperatures(display, probe_tenths, outside)
+        phases.mark(phases.DRAWING, False)
+        phases.mark(phases.REFRESH, True)
         display.show()
         partial_count = 0
     else:
         print("drawing", texts[0], "/", texts[1], "(partial refresh)")
+        phases.mark(phases.DRAWING, True)
         # The panel's own memory is not reliable after deep sleep, so the
         # image it shows now is drawn again from the values in RTC memory.
         draw_temperatures(display, last_probe, last_outside)
         old_image = bytes(display.buffer)
         draw_temperatures(display, probe_tenths, outside)
+        phases.mark(phases.DRAWING, False)
+        phases.mark(phases.REFRESH, True)
         display.show_partial(old_image)
         partial_count += 1
     display.sleep()
+    phases.mark(phases.REFRESH, False)
     rtc.memory(struct.pack(_SHOWN_FORMAT, probe_tenths, outside, partial_count))
 
 
@@ -234,6 +244,8 @@ async def wake_cycle(probe_centi):
     temperature_probe_char.write(struct.pack("<h", probe_centi))
     # Empty until Home Assistant writes it during this wake.
     outside_temperature_char.write(b"")
+    phases.mark(phases.SETUP, False)
+    phases.mark(phases.ADVERTISING, True)
     try:
         # Flags and the 128-bit service UUID leave no room for the name in the
         # advertisement, so aioble puts the name in the scan response.
@@ -243,10 +255,15 @@ async def wake_cycle(probe_centi):
             services=[_SERVICE_UUID],
             timeout_ms=_ADV_TIMEOUT_MS,
         )
+        phases.mark(phases.ADVERTISING, False)
+        phases.mark(phases.CONNECTED, True)
         print("connected")
         await connection.disconnected(timeout_ms=_CONNECTION_TIMEOUT_MS)
     except asyncio.TimeoutError:
         print("timeout")
+    # For the timeouts; otherwise these phases have already ended.
+    phases.mark(phases.ADVERTISING, False)
+    phases.mark(phases.CONNECTED, False)
 
 
 def main():
@@ -260,6 +277,8 @@ def main():
         show_temperatures(probe_centi)
     except Exception as e:
         # A display problem must not keep the node awake.
+        phases.mark(phases.DRAWING, False)
+        phases.mark(phases.REFRESH, False)
         print("display error:", e)
     print("sleeping\n")
     machine.deepsleep(_SLEEP_MS)
