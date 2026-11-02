@@ -4,3 +4,5 @@ __pycache__/
 .pio/
 compile_commands.json
 node-micropython/typings/
+# PPK2 captures: large and never changed, kept outside git.
+measurements/raw/
