@@ -4,8 +4,11 @@ Reads CSV files exported from nRF Connect Power Profiler (columns
 Timestamp(ms), Current(uA), D0-D7) recorded with the firmware's phase markers
 on D0-D4. Each wake is found from the current, classified from the markers
 and measured; the summary gives the mean and standard deviation per type.
+The per-wake values are also saved to
+measurements/results/<first capture>-wakes.csv.
 
-Usage: python measurements/analyze_wakes.py [--voltage V] CAPTURE.csv [CAPTURE.csv ...]
+Usage: python measurements/analyze_wakes.py [--commit HASH] [--voltage V]
+       CAPTURE.csv [CAPTURE.csv ...]
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from __future__ import annotations
 import argparse
 import csv
 from dataclasses import dataclass, field
+from datetime import date
 from itertools import pairwise
 from pathlib import Path
 import statistics
@@ -39,6 +43,8 @@ SLEEP_SETTLE_MS = 500
 # PPK2 source voltage, unless given with --voltage.
 SUPPLY_VOLTAGE = 3.7
 UA_MS_PER_UAH = 3_600_000
+
+RESULTS_DIR = Path(__file__).parent / "results"
 
 
 @dataclass
@@ -193,6 +199,47 @@ def mean_sd(values: list[float]) -> str:
     return f"{statistics.mean(values):.1f} ± {statistics.stdev(values):.1f}"
 
 
+def write_wakes_csv(path: Path, wakes: list[Wake], commit: str) -> None:
+    """Write one row per wake, the left-out ones included, for further analysis."""
+    with path.open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(
+            [
+                "file",
+                "start_s",
+                "type",
+                "active_ms",
+                "boot_ms",
+                "wake_to_advertise_ms",
+                *(f"{name}_ms" for name in PHASES),
+                *(f"{name}_uah" for name in PHASES),
+                "charge_uah",
+                "peak_ma",
+                "gap_before_s",
+                "firmware_commit",
+            ]
+        )
+        for w in wakes:
+            writer.writerow(
+                [
+                    w.file,
+                    f"{w.start_ms / 1000:.3f}",
+                    w.kind,
+                    f"{w.active_ms:.2f}",
+                    "" if w.boot_ms is None else f"{w.boot_ms:.2f}",
+                    ""
+                    if w.wake_to_advertise_ms is None
+                    else f"{w.wake_to_advertise_ms:.2f}",
+                    *(f"{ms:.2f}" for ms in w.phase_ms),
+                    *(f"{q / UA_MS_PER_UAH:.4f}" for q in w.phase_charge_ua_ms),
+                    f"{w.charge_uah:.4f}",
+                    f"{w.peak_ua / 1000:.1f}",
+                    "" if w.gap_before_ms is None else f"{w.gap_before_ms / 1000:.3f}",
+                    commit,
+                ]
+            )
+
+
 def main() -> None:
     """Analyse the given captures and print the wakes and the summary."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -203,7 +250,20 @@ def main() -> None:
         default=SUPPLY_VOLTAGE,
         help=f"supply voltage of the captures in V (default {SUPPLY_VOLTAGE})",
     )
+    parser.add_argument(
+        "--commit",
+        default="",
+        help="commit of the measured firmware (git rev-parse --short HEAD)",
+    )
     args = parser.parse_args()
+
+    print(f"Firmware commit: {args.commit or 'not given'}")
+    print(f"Supply voltage:  {args.voltage} V")
+    print(f"Analysed:        {date.today().isoformat()}")
+    print("Captures:")
+    for path in args.csv:
+        print(f"  {path}")
+    print()
 
     wakes: list[Wake] = []
     sleep_ua_ms = sleep_ms = 0.0
@@ -289,6 +349,11 @@ def main() -> None:
         print(
             f"\nSleep current: {sleep_ua_ms / sleep_ms:.1f} µA over {sleep_ms / 1000:.0f} s"
         )
+
+    RESULTS_DIR.mkdir(exist_ok=True)
+    wakes_csv = RESULTS_DIR / f"{args.csv[0].stem}-wakes.csv"
+    write_wakes_csv(wakes_csv, wakes, args.commit)
+    print(f"\nPer-wake values saved to {wakes_csv}")
 
 
 if __name__ == "__main__":
