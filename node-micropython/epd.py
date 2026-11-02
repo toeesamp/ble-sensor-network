@@ -74,7 +74,9 @@ class EPD(framebuf.FrameBuffer):
         self._cs = Pin(cs, Pin.OUT, value=1)
         self._dc = Pin(dc, Pin.OUT, value=0)
         self._rst = Pin(rst, Pin.OUT, value=1)
-        self._busy = Pin(busy, Pin.IN)
+        # No pull: GPIO4's default pull-down would draw ~80 µA through the whole
+        # deep sleep, as the display keeps BUSY high while it sleeps.
+        self._busy = Pin(busy, Pin.IN, pull=None)
         self.buffer = bytearray(_RAM_WIDTH * _HEIGHT // 8)
         super().__init__(self.buffer, _RAM_WIDTH, _HEIGHT, framebuf.MONO_HLSB)
 
