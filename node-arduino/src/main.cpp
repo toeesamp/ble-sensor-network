@@ -4,6 +4,7 @@
 #include <DallasTemperature.h>
 #include <NimBLEDevice.h>
 #include <OneWire.h>
+#include <driver/rtc_io.h>
 
 #include <cstdlib>
 #include <cstring>
@@ -373,6 +374,9 @@ void setup() {
   Serial.println("sleeping\n");
   // Deep sleep would cut off text still being sent.
   Serial.flush();
+  // GPIO13's default pull-down would fight the board's 10k SD card pull-up
+  // through the whole sleep (~80 uA). Isolating the pin turns both off.
+  rtc_gpio_isolate(GPIO_NUM_13);
   esp_sleep_enable_timer_wakeup(SLEEP_US);
   esp_deep_sleep_start();
 }

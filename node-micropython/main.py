@@ -42,6 +42,10 @@ _PROBE_CONVERSION_MS = 188
 # Holding this button at boot skips the wake cycle, so the REPL stays usable.
 _BUTTON_PIN = 39
 
+# The SD card slot's chip select: a 10 kΩ pull-up on the board, but GPIO13's
+# default pull-down would fight it through the whole sleep (~80 µA).
+_SD_CS_PIN = 13
+
 # E-paper display pins on the LilyGO T5 V2.3.1
 _EPD_SCK = 18
 _EPD_MOSI = 23
@@ -281,6 +285,8 @@ def main():
         phases.mark(phases.REFRESH, False)
         print("display error:", e)
     print("sleeping\n")
+    # No pulls, held through the sleep (see _SD_CS_PIN).
+    Pin(_SD_CS_PIN, Pin.IN, pull=None, hold=True)
     machine.deepsleep(_SLEEP_MS)
 
 
