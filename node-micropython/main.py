@@ -64,8 +64,9 @@ _TEXT_SCALE = 4
 # The 8x8 font has no degree sign, so it is drawn from these rows.
 _DEGREE_GLYPH = b"\x30\x48\x48\x30\x00\x00\x00\x00"
 
-# A full refresh after this many partial ones clears the ghosting.
-_PARTIAL_REFRESHES_PER_FULL = 9
+# A full refresh after this many partial ones clears the ghosting. Measurements
+# do it more often, so full-refresh wakes come up sooner.
+_PARTIAL_REFRESHES_PER_FULL = 4 if phases.MEASURE_PHASES else 9
 
 # Kept in RTC memory: the probe in 0.1 °C, the outside temperature in °C, and
 # the partial refreshes since the last full one.

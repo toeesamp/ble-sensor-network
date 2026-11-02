@@ -52,8 +52,13 @@ constexpr int TEXT_SCALE = 4;
 // The 8x8 font has no degree sign, so it is drawn from these rows.
 constexpr uint8_t DEGREE_GLYPH[] = {0x30, 0x48, 0x48, 0x30, 0x00, 0x00, 0x00, 0x00};
 
-// A full refresh after this many partial ones clears the ghosting.
+// A full refresh after this many partial ones clears the ghosting. The
+// measurement build does it more often, so full-refresh wakes come up sooner.
+#ifdef MEASURE_PHASES
+constexpr uint8_t PARTIAL_REFRESHES_PER_FULL = 4;
+#else
 constexpr uint8_t PARTIAL_REFRESHES_PER_FULL = 9;
+#endif
 
 constexpr uint16_t ADV_INTERVAL = 160;  // 100 ms in units of 0.625 ms
 constexpr uint32_t ADV_TIMEOUT_MS = 10'000;
