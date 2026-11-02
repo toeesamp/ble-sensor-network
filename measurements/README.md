@@ -16,10 +16,10 @@ Assistant setup.
   MicroPython `MEASURE_PHASES = True` in `phases.py`. In measurement builds
   every 5th redraw is a full refresh (4 partial refreshes in between, instead
   of 9), so full-refresh wakes come up more often.
-- CPU clock: both firmwares are measured at 160 MHz and at 240 MHz. The
-  defaults differ: 240 MHz in Arduino, 160 MHz in MicroPython. C++: environment
-  `t5_measure` (240 MHz) or `t5_measure_160`; MicroPython: `_CPU_FREQ` in
-  `boot.py`. The chip's own startup, and in MicroPython the interpreter's start
+- CPU clock: both firmwares are measured at 80, 160 and 240 MHz (80 MHz is
+  the lowest clock Bluetooth works at). The defaults differ: 240 MHz in
+  Arduino, 160 MHz in MicroPython. C++: environment `t5_measure` (240 MHz),
+  `t5_measure_160` or `t5_measure_80`; MicroPython: `_CPU_FREQ` in `boot.py`. The chip's own startup, and in MicroPython the interpreter's start
   before `boot.py`, run at the default clock either way.
 - The same Raspberry Pi and Home Assistant instance, node position, probe and
   wake interval (60 s) for both firmwares.

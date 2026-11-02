@@ -369,6 +369,7 @@ void setup() {
   setUpPhaseMarkers();
   markPhase(Phase::Setup, true);
   Serial.begin(115200);
+  Serial.printf("CPU clock: %lu MHz\n", static_cast<unsigned long>(getCpuFrequencyMhz()));
   // Started before Bluetooth, so the conversion runs while Bluetooth starts up.
   startProbeConversion();
   setUpBle();
