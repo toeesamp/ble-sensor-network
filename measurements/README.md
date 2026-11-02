@@ -44,8 +44,9 @@ these and is calculated from the per-type values.
 | no connection, no refresh | integration disabled: the following wakes |
 | sleep | between wakes, 1000 samples/s |
 
-Wake captures are taken at 100 000 samples/s (Scope mode with at least 50 ms
-pre-trigger, or continuous recording), sleep at 1000 samples/s.
+Wakes are recorded continuously at 10 000 samples/s and picked out by the
+analysis script; the app's Scope mode cannot be used, as its window is at most
+1 s, shorter than a wake. Sleep alone is recorded at 1000 samples/s.
 
 ## Supply voltage
 
@@ -83,8 +84,9 @@ wakes:
 - duration and charge of each phase, with boot counted from the wake to the
   setup marker;
 - active time and charge per wake (µAh), energy at the supply voltage;
-- peak current (only comparable between captures at the same sample rate,
-  since each sample is an average over its interval).
+- peak current: at 10 000 samples/s each sample averages 0.1 ms, which lowers
+  short spikes, so the true peaks are measured separately from a few wakes at
+  100 000 samples/s.
 
 The connected phase depends mostly on Home Assistant, so the firmware's own
 phases (boot, setup, advertising start, drawing, refresh) are compared
