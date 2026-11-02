@@ -1,0 +1,117 @@
+# Measurements
+
+Energy, timing and resource measurements comparing the C++ firmware
+(`node-arduino/`) and the MicroPython firmware (`node-micropython/`) on the
+same LilyGO T5 V2.3.1 node, with the same GATT protocol and the same Home
+Assistant setup.
+
+## Setup
+
+- Nordic PPK2 in source-meter mode at 3.7 V (LiPo average) on the node's
+  battery connector, USB unplugged.
+- PPK2 logic inputs D0–D4 to the phase marker pins; logic port VCC to the
+  node's 3V3, GND to GND.
+- Captured with nRF Connect Power Profiler and exported as CSV to `raw/`.
+- Measurement builds: C++ environment `t5_measure` (`-D MEASURE_PHASES`),
+  MicroPython `MEASURE_PHASES = True` in `phases.py`. In measurement builds
+  every 5th redraw is a full refresh (4 partial refreshes in between, instead
+  of 9), so full-refresh wakes come up more often.
+- The same Raspberry Pi and Home Assistant instance, node position, probe and
+  wake interval (60 s) for both firmwares.
+
+Phase markers (each pin is high while its phase runs):
+
+| Input | GPIO | Phase |
+|---|---|---|
+| D0 | 25 | setup |
+| D1 | 26 | advertising |
+| D2 | 27 | connected |
+| D3 | 33 | drawing |
+| D4 | 21 | refresh (display data sent, refresh, display to sleep) |
+
+## Wake types
+
+Each wake type is measured separately; a longer period of use is a mix of
+these and is calculated from the per-type values.
+
+| Type | How it is produced |
+|---|---|
+| power-up | PPK2 power output off for 2–3 s, then on |
+| no refresh | probe kept at a steady temperature (setup tested first) |
+| partial refresh | probe warmed or cooled so its reading changes |
+| full refresh | every 5th redraw in measurement builds |
+| no connection, refresh | integration disabled in Home Assistant: the first wake, which changes the display to "no outside temperature" |
+| no connection, no refresh | integration disabled: the following wakes |
+| sleep | between wakes, 1000 samples/s |
+
+Wake captures are taken at 100 000 samples/s (Scope mode with at least 50 ms
+pre-trigger, or continuous recording), sleep at 1000 samples/s.
+
+## Supply voltage
+
+A few wakes of each firmware are also captured at 4.2 V (full battery) and
+3.3 V (nearly empty). They check that the charge per wake hardly depends on
+the supply voltage, which is why charge is the main figure, and show whether
+either firmware behaves differently near an empty battery.
+
+## Long sessions
+
+For each firmware, one continuous recording of a few hours in normal use
+(1000 samples/s). It gives a realistic mix of wake types, shows anomalies that
+short captures would miss, and checks the per-type values: the wake counts
+times the per-type charge, plus sleep, should match the measured total.
+
+Reliability is taken from the same sessions: missed and anomalous wakes from
+the capture, failed connections from Home Assistant's log.
+
+## Sleep current
+
+The sleep current is the same for both firmwares, about 620 µA, and is
+reported once. Almost all of it flows into the display connection whatever
+the display controller's state or the pin levels; the display's supply
+regulator is always on, so it cannot be switched off in software. Both
+firmwares isolate GPIO13 before deep sleep: its default pull-down would draw
+another ~80 µA against the SD card slot's 10 kΩ pull-up.
+
+## Reported values
+
+Per wake type and firmware, mean and standard deviation with the number of
+wakes:
+
+- wake-to-advertise time: from the current rising at wake to the advertising
+  marker;
+- duration and charge of each phase, with boot counted from the wake to the
+  setup marker;
+- active time and charge per wake (µAh), energy at the supply voltage;
+- peak current (only comparable between captures at the same sample rate,
+  since each sample is an average over its interval).
+
+The connected phase depends mostly on Home Assistant, so the firmware's own
+phases (boot, setup, advertising start, drawing, refresh) are compared
+separately as well as the whole wake. Anomalous wakes (over 15 s, or after a
+gap over 1.5 times the usual) are listed and left out of the averages.
+
+## Resource headroom
+
+What is left on the device for a larger program, under the default partition
+tables:
+
+- Flash: C++: the app partition's size minus the firmware image. MicroPython:
+  the free space in the file system (`os.statvfs`).
+- RAM: the lowest free heap during a wake. C++:
+  `esp_get_minimum_free_heap_size()`. MicroPython: the free ESP-IDF heap
+  (`esp32.idf_heap_info`) plus the free MicroPython heap (`gc.mem_free()`),
+  read at the same points of the wake.
+
+Lines of code are counted with `cloc`, leaving out the phase markers, the font
+and the display waveform tables.
+
+## Analysis
+
+```sh
+python3 measurements/analyze_wakes.py [--voltage V] measurements/raw/<capture>.csv ...
+```
+
+The script finds each wake from the current, classifies it from the phase
+markers and prints the per-wake values and the per-type summary. It reads
+any sample rate and files of any size.
