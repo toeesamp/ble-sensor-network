@@ -5,6 +5,7 @@ import logging
 import struct
 
 from bleak.backends.device import BLEDevice
+from bleak.exc import BleakCharacteristicNotFoundError
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
 from .const import (
@@ -89,6 +90,11 @@ async def read_node(
             await client.write_gatt_char(
                 OUTSIDE_TEMPERATURE_UUID, outside_temperature, response=True
             )
+    except BleakCharacteristicNotFoundError:
+        # A stale or partial service cache lacks the characteristic; clearing it
+        # makes the next connection discover the node's services again.
+        await client.clear_cache()
+        raise
     finally:
         await client.disconnect()
     return NodeData(protocol_version, firmware_variant, battery_mv, temperature_probe)

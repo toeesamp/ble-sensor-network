@@ -4,6 +4,7 @@ import struct
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from bleak import BleakError
+from bleak.exc import BleakCharacteristicNotFoundError
 import pytest
 
 from custom_components.ble_sensor_network.const import (
@@ -36,6 +37,7 @@ def mock_client(values: dict[str, bytes]) -> MagicMock:
     client.read_gatt_char = AsyncMock(side_effect=lambda uuid: values[uuid])
     client.write_gatt_char = AsyncMock()
     client.disconnect = AsyncMock()
+    client.clear_cache = AsyncMock()
     return client
 
 
@@ -157,4 +159,21 @@ async def test_read_node_disconnects_on_error() -> None:
     client.read_gatt_char.side_effect = BleakError("read failed")
     with patch_connection(client), pytest.raises(BleakError):
         await read_node(MagicMock(), None)
+    client.disconnect.assert_awaited_once()
+    client.clear_cache.assert_not_awaited()
+
+
+async def test_read_node_clears_cache_on_missing_characteristic() -> None:
+    """A characteristic missing from the cached services clears the cache."""
+    client = mock_client({})
+
+    def read(uuid: str) -> bytes:
+        if uuid == TEMPERATURE_PROBE_UUID:
+            raise BleakCharacteristicNotFoundError(uuid)
+        return NODE_VALUES[uuid]
+
+    client.read_gatt_char.side_effect = read
+    with patch_connection(client), pytest.raises(BleakCharacteristicNotFoundError):
+        await read_node(MagicMock(), None)
+    client.clear_cache.assert_awaited_once()
     client.disconnect.assert_awaited_once()
