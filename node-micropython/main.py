@@ -4,6 +4,7 @@
 import phases  # isort: skip
 
 import asyncio
+import random
 import struct
 import time
 
@@ -76,6 +77,11 @@ _ADV_INTERVAL_US = 100_000
 _ADV_TIMEOUT_MS = 10_000
 _CONNECTION_TIMEOUT_MS = 10_000
 _SLEEP_MS = 60_000
+# Up to this much is added to each sleep at random. Home Assistant's Bluetooth
+# stack ends a disconnect only on a once-a-second tick; without this, every
+# wake would fall at the same point of that second, and the connection's
+# length would depend on how long the wake itself takes.
+_SLEEP_JITTER_MS = 1_000
 
 
 def start_probe_conversion():
@@ -288,7 +294,7 @@ def main():
     print("sleeping\n")
     # No pulls, held through the sleep (see _SD_CS_PIN).
     Pin(_SD_CS_PIN, Pin.IN, pull=None, hold=True)
-    machine.deepsleep(_SLEEP_MS)
+    machine.deepsleep(_SLEEP_MS + random.randrange(_SLEEP_JITTER_MS))
 
 
 main()

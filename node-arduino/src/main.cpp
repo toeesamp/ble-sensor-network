@@ -64,6 +64,11 @@ constexpr uint16_t ADV_INTERVAL = 160;  // 100 ms in units of 0.625 ms
 constexpr uint32_t ADV_TIMEOUT_MS = 10'000;
 constexpr uint32_t CONNECTION_TIMEOUT_MS = 10'000;
 constexpr uint64_t SLEEP_US = 60'000'000ULL;
+// Up to this much is added to each sleep at random. Home Assistant's
+// Bluetooth stack ends a disconnect only on a once-a-second tick; without
+// this, every wake would fall at the same point of that second, and the
+// connection's length would depend on how long the wake itself takes.
+constexpr uint32_t SLEEP_JITTER_US = 1'000'000;
 
 // What the display shows. RTC memory survives deep sleep and is set to these
 // initial values at power-on, when what the display shows is unknown.
@@ -383,7 +388,7 @@ void setup() {
   // GPIO13's default pull-down would fight the board's 10k SD card pull-up
   // through the whole sleep (~80 uA). Isolating the pin turns both off.
   rtc_gpio_isolate(GPIO_NUM_13);
-  esp_sleep_enable_timer_wakeup(SLEEP_US);
+  esp_sleep_enable_timer_wakeup(SLEEP_US + esp_random() % SLEEP_JITTER_US);
   esp_deep_sleep_start();
 }
 
