@@ -19,6 +19,7 @@ ff92xxxx-0445-4d1d-9252-a464832d847b
 | `ff920003-0445-4d1d-9252-a464832d847b` | battery voltage characteristic |
 | `ff920004-0445-4d1d-9252-a464832d847b` | outside temperature characteristic |
 | `ff920005-0445-4d1d-9252-a464832d847b` | temperature probe characteristic |
+| `ff920006-0445-4d1d-9252-a464832d847b` | done characteristic |
 
 All nodes use the same UUIDs. A node is identified by its BLE address.
 
@@ -67,9 +68,10 @@ The times below are development values.
    the characteristic values.
 3. It advertises with a 100 ms interval for at most 10 s.
 4. Home Assistant connects, reads the characteristics, writes the outside
-   temperature and disconnects.
-5. The advertising and connection end when Home Assistant disconnects, when no
-   connection comes within 10 s, or when a connection lasts longer than 10 s.
+   temperature and then writes done.
+5. When done is written, the node ends the connection. The advertising and
+   connection also end when Home Assistant disconnects, when no connection
+   comes within 10 s, or when a connection lasts longer than 10 s.
 6. If a shown temperature changed, the node redraws the display.
 7. The node goes back to deep sleep.
 
@@ -102,12 +104,13 @@ Values are integers with a fixed scale. Multi-byte values are little-endian.
 | `0003` | battery voltage | read | `uint16`, millivolts |
 | `0004` | outside temperature | write | `int8`, whole °C; `0x80` = no value |
 | `0005` | temperature probe | read | `int16`, 0.01 °C; `0x8000` = no value |
+| `0006` | done | write without response | 1 byte, `01` |
 
 Info:
 
 | Byte | Content |
 |---|---|
-| 0 | protocol version, `uint8`, currently `3` |
+| 0 | protocol version, `uint8`, currently `4` |
 | 1 | firmware variant: `1` = Arduino C++, `2` = MicroPython |
 
 Outside temperature is written with a write request (with response). Home
@@ -115,10 +118,16 @@ Assistant writes it on every connection; if no weather source is configured,
 it does not write. `0x80` means the weather source has no value; the node
 shows `--`.
 
+Done is written last on every connection, with a write command (without
+response). The node ignores its value and ends the connection, so it does not
+wait for Home Assistant to disconnect. Home Assistant does not write done to a
+node with another protocol version, or after a failed read; then it
+disconnects itself.
+
 The temperature probe is a DS18B20 read at 10-bit resolution (0.25 °C steps).
 `0x8000` means the probe is missing or the read failed; the node shows `--`.
 
 Examples: a battery voltage of 4112 mV is sent as the bytes `10 10`.
-A MicroPython node running protocol version 3 sends info as `03 02`.
+A MicroPython node running protocol version 4 sends info as `04 02`.
 An outside temperature of −3 °C is written as `fd`.
 A temperature probe value of 21.25 °C is sent as `4d 08`.

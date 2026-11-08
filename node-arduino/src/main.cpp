@@ -18,8 +18,9 @@ constexpr char INFO_UUID[] = "ff920002-0445-4d1d-9252-a464832d847b";
 constexpr char BATTERY_UUID[] = "ff920003-0445-4d1d-9252-a464832d847b";
 constexpr char OUTSIDE_TEMPERATURE_UUID[] = "ff920004-0445-4d1d-9252-a464832d847b";
 constexpr char TEMPERATURE_PROBE_UUID[] = "ff920005-0445-4d1d-9252-a464832d847b";
+constexpr char DONE_UUID[] = "ff920006-0445-4d1d-9252-a464832d847b";
 
-constexpr uint8_t PROTOCOL_VERSION = 3;
+constexpr uint8_t PROTOCOL_VERSION = 4;
 constexpr uint8_t FIRMWARE_VARIANT = 1;  // Arduino C++
 constexpr char NAME[] = "BLE Node";
 
@@ -113,6 +114,14 @@ class ServerCallbacks : public NimBLEServerCallbacks {
   }
 };
 
+class DoneCallbacks : public NimBLECharacteristicCallbacks {
+  // Home Assistant is done: end the connection without waiting for it.
+  void onWrite(NimBLECharacteristic* characteristic,
+               NimBLEConnInfo& connInfo) override {
+    NimBLEDevice::getServer()->disconnect(connInfo);
+  }
+};
+
 // Starts a temperature conversion without waiting for it.
 void startProbeConversion() {
   probe.begin();
@@ -165,6 +174,9 @@ void setUpBle() {
       OUTSIDE_TEMPERATURE_UUID, NIMBLE_PROPERTY::WRITE);
   temperatureProbeChar = service->createCharacteristic(
       TEMPERATURE_PROBE_UUID, NIMBLE_PROPERTY::READ);
+  NimBLECharacteristic* doneChar =
+      service->createCharacteristic(DONE_UUID, NIMBLE_PROPERTY::WRITE_NR);
+  doneChar->setCallbacks(new DoneCallbacks());
 
   // Flags and the 128-bit service UUID leave no room for the name in the
   // advertisement, so the name goes in the scan response.

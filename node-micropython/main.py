@@ -23,8 +23,9 @@ _INFO_UUID = bluetooth.UUID("ff920002-0445-4d1d-9252-a464832d847b")
 _BATTERY_UUID = bluetooth.UUID("ff920003-0445-4d1d-9252-a464832d847b")
 _OUTSIDE_TEMPERATURE_UUID = bluetooth.UUID("ff920004-0445-4d1d-9252-a464832d847b")
 _TEMPERATURE_PROBE_UUID = bluetooth.UUID("ff920005-0445-4d1d-9252-a464832d847b")
+_DONE_UUID = bluetooth.UUID("ff920006-0445-4d1d-9252-a464832d847b")
 
-_PROTOCOL_VERSION = 3
+_PROTOCOL_VERSION = 4
 _FIRMWARE_VARIANT = 2  # MicroPython
 _NAME = "BLE Node"
 
@@ -137,6 +138,7 @@ outside_temperature_char = aioble.Characteristic(
 temperature_probe_char = aioble.Characteristic(
     service, _TEMPERATURE_PROBE_UUID, read=True
 )
+done_char = aioble.Characteristic(service, _DONE_UUID, write_no_response=True)
 aioble.register_services(service)
 
 adc = ADC(Pin(_BATTERY_PIN), atten=ADC.ATTN_11DB)
@@ -269,7 +271,13 @@ async def wake_cycle(probe_centi):
         phases.mark(phases.ADVERTISING, False)
         phases.mark(phases.CONNECTED, True)
         print("connected")
-        await connection.disconnected(timeout_ms=_CONNECTION_TIMEOUT_MS)
+        with connection.timeout(_CONNECTION_TIMEOUT_MS):
+            await done_char.written()
+        # Home Assistant is done: end the connection without waiting for it.
+        await connection.disconnect()
+    except aioble.DeviceDisconnectedError:
+        # Home Assistant disconnected without writing done.
+        pass
     except asyncio.TimeoutError:
         print("timeout")
     # For the timeouts; otherwise these phases have already ended.

@@ -10,6 +10,7 @@ from bleak_retry_connector import BleakClientWithServiceCache, establish_connect
 
 from .const import (
     BATTERY_UUID,
+    DONE_UUID,
     INFO_UUID,
     OUTSIDE_TEMPERATURE_UUID,
     PROTOCOL_VERSION,
@@ -23,6 +24,9 @@ NO_TEMPERATURE = -128
 
 # Temperature probe value meaning "no value" (0x8000)
 NO_TEMPERATURE_PROBE = -32768
+
+# Value written to the done characteristic; the node ignores it.
+DONE = b"\x01"
 
 
 @dataclass
@@ -65,7 +69,7 @@ async def read_node(
     ble_device: BLEDevice, outside_temperature: bytes | None
 ) -> NodeData:
     """Connect to a node, read its characteristics, write the outside temperature
-    and disconnect. If outside_temperature is None, nothing is written.
+    and done, and disconnect. If outside_temperature is None, it is not written.
     """
     client = await establish_connection(
         BleakClientWithServiceCache, ble_device, ble_device.name or ble_device.address
@@ -90,11 +94,14 @@ async def read_node(
             await client.write_gatt_char(
                 OUTSIDE_TEMPERATURE_UUID, outside_temperature, response=True
             )
+        # Without response: the node ends the connection as soon as it gets this.
+        await client.write_gatt_char(DONE_UUID, DONE, response=False)
     except BleakCharacteristicNotFoundError:
         # A stale or partial service cache lacks the characteristic; clearing it
         # makes the next connection discover the node's services again.
         await client.clear_cache()
         raise
     finally:
+        # Returns at once if the node has already ended the connection.
         await client.disconnect()
     return NodeData(protocol_version, firmware_variant, battery_mv, temperature_probe)

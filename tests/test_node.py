@@ -1,7 +1,7 @@
 """Tests for decoding node data, using the examples in protocol/README.md."""
 
 import struct
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 from bleak import BleakError
 from bleak.exc import BleakCharacteristicNotFoundError
@@ -9,11 +9,13 @@ import pytest
 
 from custom_components.ble_sensor_network.const import (
     BATTERY_UUID,
+    DONE_UUID,
     INFO_UUID,
     OUTSIDE_TEMPERATURE_UUID,
     TEMPERATURE_PROBE_UUID,
 )
 from custom_components.ble_sensor_network.node import (
+    DONE,
     NodeData,
     decode_battery,
     decode_info,
@@ -22,10 +24,10 @@ from custom_components.ble_sensor_network.node import (
     read_node,
 )
 
-# What a MicroPython node running protocol version 3 returns:
-# info 03 02, battery 4260 mV, temperature probe 21.25 °C.
+# What a MicroPython node running protocol version 4 returns:
+# info 04 02, battery 4260 mV, temperature probe 21.25 °C.
 NODE_VALUES = {
-    INFO_UUID: b"\x03\x02",
+    INFO_UUID: b"\x04\x02",
     BATTERY_UUID: b"\xa4\x10",
     TEMPERATURE_PROBE_UUID: b"\x4d\x08",
 }
@@ -50,8 +52,8 @@ def patch_connection(client: MagicMock):
 
 
 def test_decode_info() -> None:
-    """A MicroPython node running protocol version 3 sends 03 02."""
-    assert decode_info(bytes([0x03, 0x02])) == (3, 2)
+    """A MicroPython node running protocol version 4 sends 04 02."""
+    assert decode_info(bytes([0x04, 0x02])) == (4, 2)
 
 
 def test_decode_battery() -> None:
@@ -112,38 +114,41 @@ def test_encode_outside_temperature_clamps() -> None:
 
 
 async def test_read_node() -> None:
-    """The characteristics are read, the temperature is written, then the connection is closed."""
+    """The characteristics are read, the temperature and then done are written."""
     client = mock_client(NODE_VALUES)
     with patch_connection(client):
         data = await read_node(MagicMock(), b"\xfd")
     assert data == NodeData(
-        protocol_version=3,
+        protocol_version=4,
         firmware_variant=2,
         battery_mv=4260,
         temperature_probe=21.25,
     )
-    client.write_gatt_char.assert_awaited_once_with(
-        OUTSIDE_TEMPERATURE_UUID, b"\xfd", response=True
-    )
+    assert client.write_gatt_char.await_args_list == [
+        call(OUTSIDE_TEMPERATURE_UUID, b"\xfd", response=True),
+        call(DONE_UUID, DONE, response=False),
+    ]
     client.disconnect.assert_awaited_once()
 
 
 async def test_read_node_without_temperature() -> None:
-    """Without a weather source nothing is written."""
+    """Without a weather source only done is written."""
     client = mock_client(NODE_VALUES)
     with patch_connection(client):
         data = await read_node(MagicMock(), None)
     assert data.battery_mv == 4260
-    client.write_gatt_char.assert_not_awaited()
+    client.write_gatt_char.assert_awaited_once_with(DONE_UUID, DONE, response=False)
 
 
 async def test_read_node_protocol_mismatch() -> None:
-    """With another protocol version nothing else is read and nothing is written."""
-    client = mock_client({INFO_UUID: b"\x02\x02"})
+    """With another protocol version nothing else is read and nothing is
+    written, not even done.
+    """
+    client = mock_client({INFO_UUID: b"\x03\x02"})
     with patch_connection(client):
         data = await read_node(MagicMock(), b"\xfd")
     assert data == NodeData(
-        protocol_version=2,
+        protocol_version=3,
         firmware_variant=2,
         battery_mv=None,
         temperature_probe=None,
@@ -154,11 +159,12 @@ async def test_read_node_protocol_mismatch() -> None:
 
 
 async def test_read_node_disconnects_on_error() -> None:
-    """The connection is closed even when a read fails."""
+    """The connection is closed even when a read fails, and done is not written."""
     client = mock_client({})
     client.read_gatt_char.side_effect = BleakError("read failed")
     with patch_connection(client), pytest.raises(BleakError):
         await read_node(MagicMock(), None)
+    client.write_gatt_char.assert_not_awaited()
     client.disconnect.assert_awaited_once()
     client.clear_cache.assert_not_awaited()
 
