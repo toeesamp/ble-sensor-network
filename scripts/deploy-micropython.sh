@@ -5,10 +5,11 @@
 # them on every wake; boot.py and main.py always run from source.
 # PRECOMPILE=0 copies the modules as source (.py) instead.
 #
-# The files are overwritten, which leaves the node's filesystem as fast as it
-# was. Deleting files slows down every later file lookup (and so every import
-# on every wake), so only a module's other variant is deleted, when switching
-# between .py and .mpy. Before measuring a switched variant, start from a
+# Every write to the node's filesystem slows down later file lookups, and so
+# every import on every wake: deleting the most, overwriting a changed file
+# less (unchanged files are skipped). So only a module's other variant is
+# deleted, when switching between .py and .mpy, and everything else is
+# overwritten. This script is for development: before measuring, start from a
 # fresh filesystem with scripts/flash-micropython.sh.
 set -e
 cd "$(dirname "$0")/.."
