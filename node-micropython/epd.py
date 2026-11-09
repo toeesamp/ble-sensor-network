@@ -1,5 +1,6 @@
 """Driver for the DEPG0213BN e-paper display (SSD1680 controller)."""
 
+import select
 import time
 
 import framebuf
@@ -10,6 +11,16 @@ _RAM_WIDTH = 128
 _HEIGHT = 250
 
 _BUSY_TIMEOUT_MS = 10_000
+
+# On the ESP32, time.sleep_ms() keeps the CPU running through the last 10 ms
+# of every sleep, so a 10 ms sleep never lets it idle. A poll with nothing
+# registered waits until the timeout and lets the CPU idle meanwhile.
+_poller = select.poll()
+
+
+def _sleep_ms(ms):
+    _poller.poll(ms)
+
 
 # The panel's built-in partial refresh waveform does not change any pixels, so
 # partial refresh loads this one, and the voltages in show_partial(). Both are
@@ -94,14 +105,14 @@ class EPD(framebuf.FrameBuffer):
         while self._busy.value():
             if time.ticks_diff(time.ticks_ms(), start) > _BUSY_TIMEOUT_MS:
                 raise OSError("display busy timeout")
-            time.sleep_ms(10)
+            _sleep_ms(10)
 
     def _start(self):
         # A hardware reset also wakes the panel from deep sleep.
         self._rst(0)
-        time.sleep_ms(10)
+        _sleep_ms(10)
         self._rst(1)
-        time.sleep_ms(10)
+        _sleep_ms(10)
         self._command(0x12)  # software reset
         self._wait_idle()
         self._command(0x01, b"\x27\x01\x00")  # driver output: 296 gate lines (default)
