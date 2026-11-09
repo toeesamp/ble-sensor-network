@@ -11,6 +11,7 @@
 
 #include "epd.h"
 #include "font8x8.h"
+#include "headroom.h"
 #include "phases.h"
 
 constexpr char SERVICE_UUID[] = "ff920001-0445-4d1d-9252-a464832d847b";
@@ -319,6 +320,7 @@ void showTemperatures(int16_t probeCenti) {
     drawTemperatures(probeTenths, outside);
     markPhase(Phase::Drawing, false);
     markPhase(Phase::Refresh, true);
+    printHeap("display in use (show)");
     ok = display.show();
     partialCount = 0;
   } else {
@@ -332,6 +334,7 @@ void showTemperatures(int16_t probeCenti) {
     drawTemperatures(probeTenths, outside);
     markPhase(Phase::Drawing, false);
     markPhase(Phase::Refresh, true);
+    printHeap("display in use (showPartial)");
     ok = display.showPartial(oldImage);
     partialCount = shown.partialCount + 1;
   }
@@ -392,12 +395,11 @@ void setup() {
   setUpBle();
   const int16_t probeCenti = readProbe();
   Serial.printf("temperature probe: %.2f\n", probeCenti / 100.0);
+  printHeap("after setup");
   wakeCycle(probeCenti);
+  printHeap("after connection");
   showTemperatures(probeCenti);
-  // The lowest free heap of this wake (deep sleep starts the count over), for
-  // the resource headroom comparison.
-  Serial.printf("lowest free heap: %lu bytes\n",
-                static_cast<unsigned long>(esp_get_minimum_free_heap_size()));
+  printHeap("after display");
   Serial.println("sleeping\n");
   // Deep sleep would cut off text still being sent.
   Serial.flush();
