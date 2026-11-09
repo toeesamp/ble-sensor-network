@@ -11,6 +11,7 @@ dev = [
     "serialx==1.11.0",
     "esptool>=5.6.0",
     "mpremote>=1.29.0",
+    "mpy-cross==1.29.0.post2",
 ]
 # Editor stubs for the MicroPython firmware (MicroPython 1.29.0 on the node),
 # installed into node-micropython/typings, not into the virtual environment.

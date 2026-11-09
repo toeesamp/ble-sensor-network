@@ -1,7 +1,8 @@
-"""BLE sensor node firmware (MicroPython). Protocol: protocol/README.md."""
+"""BLE sensor node firmware (MicroPython). Protocol: protocol/README.md.
 
-# First, so that the setup phase covers the other imports.
-import phases  # isort: skip
+main.py imports this module, which then runs one wake cycle. The code is in a
+module rather than in main.py so that it can be precompiled to node.mpy.
+"""
 
 import asyncio
 import random
@@ -17,6 +18,7 @@ from machine import ADC, RTC, SPI, Pin
 import onewire
 
 import epd
+import phases
 
 _SERVICE_UUID = bluetooth.UUID("ff920001-0445-4d1d-9252-a464832d847b")
 _INFO_UUID = bluetooth.UUID("ff920002-0445-4d1d-9252-a464832d847b")
