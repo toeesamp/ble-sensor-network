@@ -32,8 +32,18 @@ uv run esptool --port "$PORT" erase-flash
 echo "Writing $FIRMWARE..."
 uv run esptool --port "$PORT" --baud "$BAUD" write-flash 0x1000 "$FIRMWARE"
 
-# The erase removed the libraries too.
+# The erase removed the libraries too. On its first start MicroPython creates
+# its filesystem and does not answer for a few seconds, so retry.
 echo "Installing aioble..."
-uv run mpremote connect "$PORT" mip install aioble
+tries=1
+until uv run mpremote connect "$PORT" mip install aioble; do
+    if [ "$tries" -ge 5 ]; then
+        echo "Could not install aioble."
+        exit 1
+    fi
+    tries=$((tries + 1))
+    echo "  not ready yet, retrying..."
+    sleep 1
+done
 
 NODE_PORT="$PORT" scripts/deploy-micropython.sh
