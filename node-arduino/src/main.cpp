@@ -394,6 +394,10 @@ void setup() {
   Serial.printf("temperature probe: %.2f\n", probeCenti / 100.0);
   wakeCycle(probeCenti);
   showTemperatures(probeCenti);
+  // The lowest free heap of this wake (deep sleep starts the count over), for
+  // the resource headroom comparison.
+  Serial.printf("lowest free heap: %lu bytes\n",
+                static_cast<unsigned long>(esp_get_minimum_free_heap_size()));
   Serial.println("sleeping\n");
   // Deep sleep would cut off text still being sent.
   Serial.flush();
