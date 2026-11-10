@@ -59,12 +59,12 @@ from the long sessions; power-up and no-connection wakes do not occur there
 
 | Type | Where it comes from |
 |---|---|
-| power-up | separate capture: PPK2 power output off for 2–3 s, then on |
+| power-up | separate capture: PPK2 power output off for 2–3 s, then on, at least 35 s after the previous wake (the integration polls a node at most every 30 s, so an earlier power-up waits or gets no connection) |
 | no refresh | long session: the probe's reading did not change |
 | partial refresh | long session: the probe's reading changed |
 | full refresh | long session: every 5th redraw in measurement builds |
-| no connection, refresh | separate capture: integration disabled in Home Assistant; the first wake, which changes the display to "no outside temperature" |
-| no connection, no refresh | separate capture: integration disabled; the following wakes |
+| no connection, no refresh | separate capture: integration disabled in Home Assistant; the node keeps showing the last outside temperature, so the display does not change |
+| no connection, refresh | separate capture: integration disabled and the probe warmed so its reading changes |
 | sleep | long session: between wakes |
 
 Wakes are recorded continuously at 10 000 samples/s and picked out by the
@@ -77,6 +77,12 @@ A few wakes of each firmware are also captured at 4.2 V (full battery) and
 3.3 V (nearly empty). They check that the charge per wake hardly depends on
 the supply voltage, which is why charge is the main figure, and show whether
 either firmware behaves differently near an empty battery.
+
+The sleep current is also recorded against the supply voltage: during one
+sleep period the voltage is stepped from 4.2 V down to 3.25 V (0.1 V steps,
+10–20 mV steps near 3.3 V, a few seconds each) and the current averaged per
+step. Near 3.3 V the board's 3.3 V regulator runs out of headroom, which
+changes the sleep current.
 
 ## Long sessions
 
