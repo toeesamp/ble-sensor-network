@@ -6,3 +6,4 @@ compile_commands.json
 node-micropython/typings/
 # PPK2 captures: large and never changed, kept outside git.
 measurements/raw/
+measurements/results/
