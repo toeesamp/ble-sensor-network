@@ -30,8 +30,9 @@ Assistant setup.
   them the imports on every wake, so files are never copied to the node
   between a fresh flash and a measurement.
 - CPU clock: both firmwares were compared at 80, 160 and 240 MHz (80 MHz is
-  the lowest clock Bluetooth works at), and the final measurements use
-  160 MHz for both. The defaults differ: 240 MHz in Arduino, 160 MHz in
+  the lowest clock Bluetooth works at) before protocol v4, and at 160 and
+  240 MHz again with protocol v4; the final measurements use 160 MHz for
+  both. The defaults differ: 240 MHz in Arduino, 160 MHz in
   MicroPython. C++: environment `t5_measure` (240 MHz), `t5_measure_160` or
   `t5_measure_80`; MicroPython: `_CPU_FREQ` in `boot.py`. The chip's own
   startup, and in MicroPython the interpreter's start before `boot.py`, run
@@ -51,18 +52,20 @@ Phase markers (each pin is high while its phase runs):
 
 ## Wake types
 
-Each wake type is measured separately; a longer period of use is a mix of
-these and is calculated from the per-type values.
+Each wake type is averaged separately; a longer period of use is a mix of
+these and is calculated from the per-type values. The types of normal use come
+from the long sessions; power-up and no-connection wakes do not occur there
+(or only by accident) and are captured separately.
 
-| Type | How it is produced |
+| Type | Where it comes from |
 |---|---|
-| power-up | PPK2 power output off for 2–3 s, then on |
-| no refresh | probe kept at a steady temperature (setup tested first) |
-| partial refresh | probe warmed or cooled so its reading changes |
-| full refresh | every 5th redraw in measurement builds |
-| no connection, refresh | integration disabled in Home Assistant: the first wake, which changes the display to "no outside temperature" |
-| no connection, no refresh | integration disabled: the following wakes |
-| sleep | between wakes in the long sessions |
+| power-up | separate capture: PPK2 power output off for 2–3 s, then on |
+| no refresh | long session: the probe's reading did not change |
+| partial refresh | long session: the probe's reading changed |
+| full refresh | long session: every 5th redraw in measurement builds |
+| no connection, refresh | separate capture: integration disabled in Home Assistant; the first wake, which changes the display to "no outside temperature" |
+| no connection, no refresh | separate capture: integration disabled; the following wakes |
+| sleep | long session: between wakes |
 
 Wakes are recorded continuously at 10 000 samples/s and picked out by the
 analysis script; the app's Scope mode cannot be used, as its window is at most
@@ -86,16 +89,20 @@ is exported in parts of at most 8 hours, which the analysis script reads
 together.
 
 Reliability is taken from the same sessions: missed and anomalous wakes from
-the capture, failed connections from Home Assistant's log.
+the capture, failed connections from Home Assistant's log (on Home Assistant
+OS, `ha core logs`; there is no log file). Home Assistant logs only the first
+failed poll in a row, so the number of missed wakes comes from the capture and
+the log gives their cause.
 
 ## Sleep current
 
 The sleep current is the same for both firmwares, about 620 µA, and is
-reported once, averaged over the sleep periods of the long sessions. Almost all of it flows into the display connection whatever
-the display controller's state or the pin levels; the display's supply
-regulator is always on, so it cannot be switched off in software. Both
-firmwares isolate GPIO13 before deep sleep: its default pull-down would draw
-another ~80 µA against the SD card slot's 10 kΩ pull-up.
+reported once, averaged over the sleep periods of the long sessions. Almost
+all of it flows into the display connection whatever the display controller's
+state or the pin levels; the display's supply regulator is always on, so it
+cannot be switched off in software. Both firmwares isolate GPIO13 before deep
+sleep: its default pull-down would draw another ~80 µA against the SD card
+slot's 10 kΩ pull-up.
 
 ## Reported values
 

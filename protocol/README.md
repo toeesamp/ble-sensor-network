@@ -62,8 +62,9 @@ The scan response only reaches scanners that scan actively.
 The times below are development values.
 
 1. The node sleeps in deep sleep for 60 s plus a random 0–1 s, then wakes on
-   a timer. The random part keeps the wake from falling at the same point of
-   Home Assistant's once-a-second disconnect tick every time.
+   a timer. The random part keeps the wakes from lining up with Home
+   Assistant's periodic work (such as its Bluetooth stack's once-a-second
+   tick) or with other nodes' wakes.
 2. It measures the battery voltage and the temperature probe once and sets
    the characteristic values.
 3. It advertises with a 100 ms interval for at most 10 s.
