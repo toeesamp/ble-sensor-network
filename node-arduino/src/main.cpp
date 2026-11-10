@@ -66,10 +66,11 @@ constexpr uint16_t ADV_INTERVAL = 160;  // 100 ms in units of 0.625 ms
 constexpr uint32_t ADV_TIMEOUT_MS = 10'000;
 constexpr uint32_t CONNECTION_TIMEOUT_MS = 10'000;
 constexpr uint64_t SLEEP_US = 60'000'000ULL;
-// Up to this much is added to each sleep at random. Home Assistant's
-// Bluetooth stack ends a disconnect only on a once-a-second tick; without
-// this, every wake would fall at the same point of that second, and the
-// connection's length would depend on how long the wake itself takes.
+// Up to this much is added to each sleep at random, so that the wakes do not
+// line up with Home Assistant's periodic work (such as its Bluetooth stack's
+// once-a-second tick) or with other nodes' wakes. With a fixed period, a wake
+// would always meet such work at the same point, or drift past it at a rate
+// that depends on how long the wake itself takes.
 constexpr uint32_t SLEEP_JITTER_US = 1'000'000;
 
 // What the display shows. RTC memory survives deep sleep and is set to these

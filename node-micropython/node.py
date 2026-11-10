@@ -80,10 +80,11 @@ _ADV_INTERVAL_US = 100_000
 _ADV_TIMEOUT_MS = 10_000
 _CONNECTION_TIMEOUT_MS = 10_000
 _SLEEP_MS = 60_000
-# Up to this much is added to each sleep at random. Home Assistant's Bluetooth
-# stack ends a disconnect only on a once-a-second tick; without this, every
-# wake would fall at the same point of that second, and the connection's
-# length would depend on how long the wake itself takes.
+# Up to this much is added to each sleep at random, so that the wakes do not
+# line up with Home Assistant's periodic work (such as its Bluetooth stack's
+# once-a-second tick) or with other nodes' wakes. With a fixed period, a wake
+# would always meet such work at the same point, or drift past it at a rate
+# that depends on how long the wake itself takes.
 _SLEEP_JITTER_MS = 1_000
 
 

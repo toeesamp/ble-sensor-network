@@ -12,17 +12,32 @@ Assistant setup.
 - PPK2 logic inputs D0–D4 to the phase marker pins; logic port VCC to the
   node's 3V3, GND to GND.
 - Captured with nRF Connect Power Profiler and exported as CSV to `raw/`.
-- Measurement builds: C++ environment `t5_measure` (`-D MEASURE_PHASES`),
-  MicroPython `MEASURE_PHASES = True` in `phases.py`. In measurement builds
-  every 5th redraw is a full refresh (4 partial refreshes in between, instead
-  of 9), so full-refresh wakes come up more often.
-- CPU clock: both firmwares are measured at 80, 160 and 240 MHz (80 MHz is
-  the lowest clock Bluetooth works at). The defaults differ: 240 MHz in
-  Arduino, 160 MHz in MicroPython. C++: environment `t5_measure` (240 MHz),
-  `t5_measure_160` or `t5_measure_80`; MicroPython: `_CPU_FREQ` in `boot.py`. The chip's own startup, and in MicroPython the interpreter's start
-  before `boot.py`, run at the default clock either way.
+- Measurement builds: C++ environment `t5_measure_160` (`-D MEASURE_PHASES`,
+  160 MHz), MicroPython `MEASURE_PHASES = True` in `phases.py` and
+  `_CPU_FREQ = 160_000_000` in `boot.py`. In measurement builds every 5th
+  redraw is a full refresh (4 partial refreshes in between, instead of 9), so
+  full-refresh wakes come up more often.
+- Firmware versions: the git tag `mittaukset-v1`, with the measurement
+  settings above. C++: `espressif32@8.0.0`, NimBLE-Arduino 2.5.2.
+  MicroPython: v1.29.0 (`ESP32_GENERIC-20260824-v1.29.0.bin`), aioble
+  installed with `mpremote mip`.
+- MicroPython modules other than `boot.py` and `main.py` are precompiled to
+  `.mpy` with `mpy-cross` 1.29.0.post2 (the same version as the firmware).
+  Plain `.py` is measured once as a reference.
+- Every MicroPython measurement starts right after
+  `scripts/flash-micropython.sh` (erase, flash, install aioble, deploy). Each
+  write to the node's file system slows down later file lookups, and with
+  them the imports on every wake, so files are never copied to the node
+  between a fresh flash and a measurement.
+- CPU clock: both firmwares were compared at 80, 160 and 240 MHz (80 MHz is
+  the lowest clock Bluetooth works at), and the final measurements use
+  160 MHz for both. The defaults differ: 240 MHz in Arduino, 160 MHz in
+  MicroPython. C++: environment `t5_measure` (240 MHz), `t5_measure_160` or
+  `t5_measure_80`; MicroPython: `_CPU_FREQ` in `boot.py`. The chip's own
+  startup, and in MicroPython the interpreter's start before `boot.py`, run
+  at the default clock either way.
 - The same Raspberry Pi and Home Assistant instance, node position, probe and
-  wake interval (60 s) for both firmwares.
+  wake interval (60 s plus a random 0–1 s) for both firmwares.
 
 Phase markers (each pin is high while its phase runs):
 
@@ -47,11 +62,11 @@ these and is calculated from the per-type values.
 | full refresh | every 5th redraw in measurement builds |
 | no connection, refresh | integration disabled in Home Assistant: the first wake, which changes the display to "no outside temperature" |
 | no connection, no refresh | integration disabled: the following wakes |
-| sleep | between wakes, 1000 samples/s |
+| sleep | between wakes in the long sessions |
 
 Wakes are recorded continuously at 10 000 samples/s and picked out by the
 analysis script; the app's Scope mode cannot be used, as its window is at most
-1 s, shorter than a wake. Sleep alone is recorded at 1000 samples/s.
+1 s, shorter than a wake.
 
 ## Supply voltage
 
@@ -62,10 +77,13 @@ either firmware behaves differently near an empty battery.
 
 ## Long sessions
 
-For each firmware, one continuous recording of a few hours in normal use
-(1000 samples/s). It gives a realistic mix of wake types, shows anomalies that
-short captures would miss, and checks the per-type values: the wake counts
-times the per-type charge, plus sleep, should match the measured total.
+For each firmware, one continuous recording of about 14 hours in normal use
+(10 000 samples/s). It gives a realistic mix of wake types, shows anomalies
+that short captures would miss, and checks the per-type values: the wake
+counts times the per-type charge, plus sleep, should match the measured total.
+The Power Profiler cannot export a recording this large in one piece, so it
+is exported in parts of at most 8 hours, which the analysis script reads
+together.
 
 Reliability is taken from the same sessions: missed and anomalous wakes from
 the capture, failed connections from Home Assistant's log.
@@ -73,7 +91,7 @@ the capture, failed connections from Home Assistant's log.
 ## Sleep current
 
 The sleep current is the same for both firmwares, about 620 µA, and is
-reported once. Almost all of it flows into the display connection whatever
+reported once, averaged over the sleep periods of the long sessions. Almost all of it flows into the display connection whatever
 the display controller's state or the pin levels; the display's supply
 regulator is always on, so it cannot be switched off in software. Both
 firmwares isolate GPIO13 before deep sleep: its default pull-down would draw
@@ -105,10 +123,18 @@ tables:
 
 - Flash: C++: the app partition's size minus the firmware image. MicroPython:
   the free space in the file system (`os.statvfs`).
-- RAM: the lowest free heap during a wake. C++:
-  `esp_get_minimum_free_heap_size()`. MicroPython: the free ESP-IDF heap
-  (`esp32.idf_heap_info`) plus the free MicroPython heap (`gc.mem_free()`),
-  read at the same points of the wake.
+- RAM: the lowest free heap during a wake, read after setup, after the
+  connection, while the display is in use and after the display. C++: the
+  heap's free size, lowest free size since boot and largest free block
+  (`heap_caps_*`, `MALLOC_CAP_8BIT`), printed by the `t5_headroom` build;
+  `headroom_cpp.sh` flashes it, resets the node and saves the build sizes and
+  one full wake's prints to `results/`. MicroPython: the same readings of the
+  ESP-IDF heap (`esp32.idf_heap_info`), and separately the MicroPython heap
+  (`gc.mem_free()` and `gc.mem_alloc()` after `gc.collect()`); the two heaps
+  are reported side by side, not summed. `headroom_micropython.py` runs on the
+  node in maintenance mode with
+  `mpremote resume run measurements/headroom_micropython.py` and goes through
+  one wake itself.
 
 Lines of code are counted with `cloc`, leaving out the phase markers, the font
 and the display waveform tables.
@@ -116,9 +142,11 @@ and the display waveform tables.
 ## Analysis
 
 ```sh
-python3 measurements/analyze_wakes.py [--voltage V] measurements/raw/<capture>.csv ...
+uv run python measurements/analyze_wakes.py [--voltage V] [--commit C] measurements/raw/<capture>.csv ...
 ```
 
 The script finds each wake from the current, classifies it from the phase
 markers and prints the per-wake values and the per-type summary. It reads
-any sample rate and files of any size.
+any sample rate and files of any size; the parts of one recording are given
+together. `--commit` records the measured firmware's commit in the output.
+The per-wake values are also saved as CSV in `results/`.
