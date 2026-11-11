@@ -149,8 +149,9 @@ tables:
   `mpremote resume run measurements/headroom_micropython.py` and goes through
   one wake itself.
 
-Lines of code are counted with `cloc`, leaving out the phase markers, the font
-and the display waveform tables.
+Lines of code are counted with `cloc` (code lines, without blank and comment
+lines), leaving out the code used only for measurements (phase markers and
+heap prints), the font and the data of the display waveform tables.
 
 ## Analysis
 
